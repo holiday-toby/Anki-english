@@ -1,6 +1,6 @@
 # Default Shanghai Junior High English Deck
 
-**Status:** Proposed design for user review  
+**Status:** Proposed design for user review
 **Date:** 2026-10-27
 
 ## Goal
@@ -13,8 +13,9 @@ On a fresh local setup, AnkiDroid automatically adds a useful English vocabulary
 - The current reviewed TSV has 840 entries and preserves the `Unit` field. Each entry becomes one note and one card in a single deck.
 - Include British English IPA and pre-rendered British English audio as media in the package. The app must not need a network connection or a separately installed Android speech voice to display IPA or play these recordings.
 - Preserve attribution and license notices for IPA data and the selected speech voice in the source project and package-generation materials.
-- Automatically import only when the user selects **Get Started** for a local collection, that collection is empty, and the starter deck has not already been installed.
-- Do not auto-import into an AnkiWeb-synced collection, a non-empty collection, or an existing collection opened after an app update.
+- Begin automatic import only when the user selects **Get Started** for a local collection, that collection is empty, and the starter deck has not already been installed.
+- If that same import attempt started but did not complete, an explicit retry may continue even if the failed attempt already added notes. Retry the same package with stable note GUIDs so the backend recognizes notes from the earlier attempt.
+- Do not start a new import in an AnkiWeb-synced collection, a non-empty collection, or an existing collection opened after an app update.
 
 ## User experience
 
@@ -26,7 +27,7 @@ If automatic import fails, the collection remains usable. AnkiDroid reports that
 
 1. Keep the reviewed TSV, pronunciation source, generation script, and attribution notices under `tools/starter-deck/`. Add a repeatable generation step that enriches entries with IPA and audio references, then builds a standard `.apkg` with its media. Keep note GUIDs stable across generated package revisions.
 2. Store the generated package under `AnkiDroid/src/main/assets/` so the normal Android asset packaging includes it in APK/AAB builds. Do not bundle a speech model or rely on runtime TTS; only the rendered word recordings and the IPA text are shipped.
-3. When the user chooses **Get Started**, pass an explicit starter-deck intent to `DeckPicker`. After the new collection is open, check the one-time installation marker and collection emptiness before copying the package from assets to a temporary readable file and importing it through the existing backend Anki-package import API.
+3. When the user chooses **Get Started**, pass an explicit starter-deck intent to `DeckPicker`. After the new collection is open, check the one-time installation marker and collection emptiness before the first attempt. Persist an in-progress marker before invoking the backend. A retry of that recorded attempt may bypass the empty-collection check; copy the same package from assets to a temporary readable file and import through the existing backend Anki-package import API.
 4. Persist success only after the backend confirms import. Clean up the temporary package on success or failure. If the process stops after import but before saving the marker, retry the same package; stable note GUIDs let the backend recognize imported notes and skip duplicates.
 5. The AnkiWeb login/sync path does not carry the starter-deck intent, so synchronized collections are not modified by this feature.
 
@@ -39,9 +40,9 @@ If automatic import fails, the collection remains usable. AnkiDroid reports that
 ## Failure handling and safety
 
 - A package read or import error must not block opening or studying the collection.
-- Do not mark the deck installed after a failed or interrupted import.
-- Make repeated attempts safe, including the case where import completed but recording the preference did not.
-- Do not run this import on update, sync, or non-empty collections. Users may remove the deck after installation without affecting other decks.
+- Do not mark the deck installed after a failed or interrupted import; retain an in-progress marker only for that requested attempt.
+- Permit an explicit retry of the in-progress attempt on a collection that may contain notes from the failed attempt; stable package GUIDs prevent duplicate notes. A new attempt still requires an empty collection.
+- Do not start this import on update or sync. Users may remove the deck after installation without affecting other decks.
 - The imported deck is ordinary collection data; it has no background networking or separate storage permissions.
 
 ## Validation criteria
@@ -49,7 +50,7 @@ If automatic import fails, the collection remains usable. AnkiDroid reports that
 - A fresh **Get Started** setup imports the deck once, including all 840 entries, Unit values, IPA, and playable audio.
 - An AnkiWeb sync setup does not import the deck.
 - An existing or non-empty collection does not receive the deck automatically.
-- A failed import leaves the collection usable and supports retry; retry does not duplicate cards after a partial completion.
+- A failed import leaves the collection usable and supports retry; retry does not duplicate cards after a partial or completed package import whose success marker was not saved.
 - The generated `.apkg` is present in the built APK/AAB and its audio plays with network access disabled.
 - Automated tests cover setup-path selection, empty-collection gating, success-marker behavior, and retry/idempotency. Run relevant existing build and test checks after implementation.
 
