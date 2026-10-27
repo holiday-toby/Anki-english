@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -97,6 +98,22 @@ class DefaultDeckInstallerTest : RobolectricTest() {
             assertEquals(InstallResult.Installed, DefaultDeckInstaller(installerContext).installIfEligible(true))
 
             assertCounts(840)
+            withCol {
+                val noteIds = findNotes("")
+                assertEquals(840, noteIds.size)
+                val soundReference = Regex("""^\[sound:([^\]]+)\]$""")
+                for (noteId in noteIds) {
+                    val audio = getNote(noteId).getItem("Audio")
+                    val filename =
+                        assertNotNull(
+                            soundReference.matchEntire(audio),
+                            "Invalid Audio field for note $noteId: $audio",
+                        ).groupValues[1]
+                    assertTrue(media.have(filename), "Missing imported audio for note $noteId: $filename")
+                    val audioFile = File(media.dir, filename)
+                    assertTrue(audioFile.isFile && audioFile.length() > 0, "Empty imported audio for note $noteId: $filename")
+                }
+            }
             assertTrue(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
             assertFalse(getPreferences().contains(PREF_DEFAULT_DECK_IMPORT_STARTED))
             assertCacheEmpty()
