@@ -3,13 +3,14 @@
 package com.ichi2.anki
 
 import android.content.Context
-import androidx.core.content.edit
+import android.content.SharedPreferences
 import anki.import_export.ImportAnkiPackageRequest
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.common.preferences.sharedPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 /** Imports the bundled vocabulary only for an explicitly requested new local collection. */
 internal class DefaultDeckInstaller(
@@ -28,7 +29,8 @@ internal class DefaultDeckInstaller(
         val preferences = context.sharedPrefs()
         if (preferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false)) return InstallResult.AlreadyInstalled
         // A prior attempt may have imported notes before its completion marker was saved.
-        if (!preferences.getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false) && !withCol { isEmpty }) {
+        val previouslyStarted = preferences.getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false)
+        if (!previouslyStarted && !withCol { isEmpty }) {
             return InstallResult.SkippedNonEmptyCollection
         }
 
@@ -38,7 +40,9 @@ internal class DefaultDeckInstaller(
                 context.assets.open(packageAsset).use { input ->
                     temporaryPackage.outputStream().use { output -> input.copyTo(output) }
                 }
-                preferences.edit(commit = true) { putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, true) }
+                if (!preferences.edit().putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, true).commit()) {
+                    persistenceFailure(preferences, previouslyStarted, "Could not persist starter deck import start")
+                }
             }
             val request =
                 ImportAnkiPackageRequest
@@ -47,15 +51,43 @@ internal class DefaultDeckInstaller(
                     .build()
             importAnkiPackageUndoable(request.toByteArray())
             withContext(Dispatchers.IO) {
-                preferences.edit(commit = true) {
-                    putBoolean(PREF_DEFAULT_DECK_IMPORTED, true)
-                    remove(PREF_DEFAULT_DECK_IMPORT_STARTED)
+                val saved =
+                    preferences
+                        .edit()
+                        .putBoolean(PREF_DEFAULT_DECK_IMPORTED, true)
+                        .remove(PREF_DEFAULT_DECK_IMPORT_STARTED)
+                        .commit()
+                if (!saved) {
+                    persistenceFailure(preferences, true, "Could not persist starter deck import completion")
                 }
             }
             return InstallResult.Installed
         } finally {
             temporaryPackage.delete()
         }
+    }
+
+    private fun persistenceFailure(
+        preferences: SharedPreferences,
+        previouslyStarted: Boolean,
+        message: String,
+    ): Nothing {
+        val failure = IOException(message)
+        // commit() can update in-memory values before reporting a failed disk write.
+        try {
+            val restoration = preferences.edit().putBoolean(PREF_DEFAULT_DECK_IMPORTED, false)
+            if (previouslyStarted) {
+                restoration.putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, true)
+            } else {
+                restoration.remove(PREF_DEFAULT_DECK_IMPORT_STARTED)
+            }
+            if (!restoration.commit()) {
+                failure.addSuppressed(IOException("Could not persist starter deck retry state"))
+            }
+        } catch (restorationFailure: Exception) {
+            failure.addSuppressed(restorationFailure)
+        }
+        throw failure
     }
 
     companion object {

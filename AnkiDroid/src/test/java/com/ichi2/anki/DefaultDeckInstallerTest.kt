@@ -163,6 +163,107 @@ class DefaultDeckInstallerTest : RobolectricTest() {
             assertCacheEmpty()
         }
 
+    @Test
+    fun `failed started marker commit aborts before importing the package`() =
+        runTest {
+            val persistedPreferences = getPreferences()
+            val preferences = failOneCommit(persistedPreferences, PREF_DEFAULT_DECK_IMPORT_STARTED)
+            SharedPreferencesTestHook.override = { preferences }
+            try {
+                assertFailsWith<IOException> { DefaultDeckInstaller(installerContext).installIfEligible(true) }
+
+                assertCounts(0)
+                assertFalse(preferences.getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+                assertFalse(preferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+                assertFalse(persistedPreferences.getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+                assertFalse(persistedPreferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+                assertCacheEmpty()
+
+                assertEquals(InstallResult.Installed, DefaultDeckInstaller(installerContext).installIfEligible(true))
+                assertCounts(840)
+            } finally {
+                SharedPreferencesTestHook.override = null
+            }
+        }
+
+    @Test
+    fun `failed completion commit restores retry markers and reimport remains duplicate safe`() =
+        runTest {
+            val persistedPreferences = getPreferences()
+            val preferences = failOneCommit(persistedPreferences, PREF_DEFAULT_DECK_IMPORTED)
+            SharedPreferencesTestHook.override = { preferences }
+            try {
+                assertFailsWith<IOException> { DefaultDeckInstaller(installerContext).installIfEligible(true) }
+
+                assertCounts(840)
+                assertTrue(preferences.getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+                assertFalse(preferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+                assertTrue(persistedPreferences.getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+                assertFalse(persistedPreferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+                assertCacheEmpty()
+
+                assertEquals(InstallResult.Installed, DefaultDeckInstaller(installerContext).installIfEligible(true))
+
+                assertCounts(840)
+                assertFalse(preferences.contains(PREF_DEFAULT_DECK_IMPORT_STARTED))
+                assertTrue(preferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+                assertFalse(persistedPreferences.contains(PREF_DEFAULT_DECK_IMPORT_STARTED))
+                assertTrue(persistedPreferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+                assertCacheEmpty()
+            } finally {
+                SharedPreferencesTestHook.override = null
+            }
+        }
+
+    /** A failed Android commit updates memory even when the previous disk values are retained. */
+    private fun failOneCommit(
+        persistedPreferences: SharedPreferences,
+        failureKey: String,
+    ): SharedPreferences =
+        object : SharedPreferences by persistedPreferences {
+            private val memoryValues = mutableMapOf<String, Boolean?>()
+            private var failed = false
+
+            override fun getBoolean(
+                key: String,
+                defValue: Boolean,
+            ): Boolean =
+                if (memoryValues.containsKey(key)) memoryValues[key] ?: defValue else persistedPreferences.getBoolean(key, defValue)
+
+            override fun contains(key: String): Boolean =
+                if (memoryValues.containsKey(key)) memoryValues[key] != null else persistedPreferences.contains(key)
+
+            override fun edit(): SharedPreferences.Editor {
+                val editor = persistedPreferences.edit()
+                val changes = mutableMapOf<String, Boolean?>()
+                return object : SharedPreferences.Editor by editor {
+                    override fun putBoolean(
+                        key: String,
+                        value: Boolean,
+                    ): SharedPreferences.Editor {
+                        changes[key] = value
+                        editor.putBoolean(key, value)
+                        return this
+                    }
+
+                    override fun remove(key: String): SharedPreferences.Editor {
+                        changes[key] = null
+                        editor.remove(key)
+                        return this
+                    }
+
+                    override fun commit(): Boolean {
+                        memoryValues.putAll(changes)
+                        if (!failed && changes[failureKey] == true) {
+                            failed = true
+                            return false
+                        }
+                        return editor.commit()
+                    }
+                }
+            }
+        }
+
     private suspend fun assertCounts(expected: Int) {
         withCol {
             assertEquals(expected, noteCount())
@@ -187,6 +288,11 @@ class DefaultDeckInstallerTest : RobolectricTest() {
                     ): SharedPreferences.Editor {
                         if (key == PREF_DEFAULT_DECK_IMPORTED && value) completingImport = true
                         editor.putBoolean(key, value)
+                        return this
+                    }
+
+                    override fun remove(key: String): SharedPreferences.Editor {
+                        editor.remove(key)
                         return this
                     }
 
