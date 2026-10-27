@@ -1,0 +1,2 @@
+genanki==0.13.1
+piper-tts==1.4.2
