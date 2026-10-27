@@ -139,7 +139,17 @@ Copy the reviewed TSV into `tools/starter-deck/vocabulary.tsv`. Retrieve the `en
 
 - [ ] **Step 2: Review the vocabulary-to-IPA match report**
 
-Run `python3 tools/starter-deck/generate_deck.py --report-missing-ipa`. Add checked phrase pronunciations and any missing or ambiguous entries to `ipa_overrides.tsv`. Repeat until all 840 rows have one or more British IPA forms and no unresolved missing or ambiguous pronunciations. Retain both `miss`/`Miss` rows as distinct entries.
+Run:
+
+```bash
+python3 tools/starter-deck/generate_deck.py \
+  --tsv tools/starter-deck/vocabulary.tsv \
+  --ipa tools/starter-deck/ipa_en_UK.tsv \
+  --overrides tools/starter-deck/ipa_overrides.tsv \
+  --report-missing-ipa
+```
+
+Add checked phrase pronunciations and any missing or ambiguous entries to `ipa_overrides.tsv`. Repeat until all 840 rows have one or more British IPA forms and no unresolved missing or ambiguous pronunciations. Retain both `miss`/`Miss` rows as distinct entries.
 
 - [ ] **Step 3: Install the pinned content-tool dependencies in a temporary environment**
 
