@@ -40,16 +40,22 @@ internal class DefaultDeckInstaller(
                 context.assets.open(packageAsset).use { input ->
                     temporaryPackage.outputStream().use { output -> input.copyTo(output) }
                 }
-                if (!preferences.edit().putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, true).commit()) {
-                    persistenceFailure(preferences, previouslyStarted, "Could not persist starter deck import start")
-                }
             }
             val request =
                 ImportAnkiPackageRequest
                     .newBuilder()
                     .setPackagePath(temporaryPackage.absolutePath)
                     .build()
-            importAnkiPackageUndoable(request.toByteArray())
+            val imported =
+                importAnkiPackageUndoable(request.toByteArray()) {
+                    // Copying releases the collection queue, so check again atomically with import.
+                    if (!previouslyStarted && !isEmpty) return@importAnkiPackageUndoable false
+                    if (!preferences.edit().putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, true).commit()) {
+                        persistenceFailure(preferences, previouslyStarted, "Could not persist starter deck import start")
+                    }
+                    true
+                }
+            if (imported == null) return InstallResult.SkippedNonEmptyCollection
             withContext(Dispatchers.IO) {
                 val saved =
                     preferences

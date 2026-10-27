@@ -5,6 +5,7 @@ package com.ichi2.anki
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import android.content.res.AssetManager
 import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ichi2.anki.CollectionManager.withCol
@@ -13,13 +14,20 @@ import com.ichi2.anki.DefaultDeckInstaller.Companion.PREF_DEFAULT_DECK_IMPORT_ST
 import com.ichi2.anki.DefaultDeckInstaller.InstallResult
 import com.ichi2.anki.common.preferences.SharedPreferencesTestHook
 import com.ichi2.anki.common.storage.CollectionHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import net.ankiweb.rsdroid.BackendException
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -214,6 +222,54 @@ class DefaultDeckInstallerTest : RobolectricTest() {
                 SharedPreferencesTestHook.override = null
             }
         }
+
+    @Test
+    fun `a personal note added during package copying prevents a first import`() =
+        runTest {
+            assertNoteAddedWhileCopying(previouslyStarted = false, expected = InstallResult.SkippedNonEmptyCollection, expectedCount = 1)
+        }
+
+    @Test
+    fun `an explicitly requested interrupted import still retries after a note is added during copying`() =
+        runTest {
+            assertNoteAddedWhileCopying(previouslyStarted = true, expected = InstallResult.Installed, expectedCount = 841)
+        }
+
+    private suspend fun CoroutineScope.assertNoteAddedWhileCopying(
+        previouslyStarted: Boolean,
+        expected: InstallResult,
+        expectedCount: Int,
+    ) {
+        getPreferences().edit(commit = true) { putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, previouslyStarted) }
+        val copyStarted = CountDownLatch(1)
+        val releaseCopy = CountDownLatch(1)
+        val assets = mock<AssetManager>()
+        whenever(assets.open(DefaultDeckInstaller.ASSET_NAME)).thenAnswer {
+            copyStarted.countDown()
+            check(releaseCopy.await(10, TimeUnit.SECONDS)) { "Package copying was not released" }
+            targetContext.assets.open(DefaultDeckInstaller.ASSET_NAME)
+        }
+        val context =
+            object : ContextWrapper(installerContext) {
+                override fun getAssets(): AssetManager = assets
+            }
+        val attempt = async(Dispatchers.IO) { DefaultDeckInstaller(context).installIfEligible(true) }
+        try {
+            assertTrue(copyStarted.await(10, TimeUnit.SECONDS), "The installer must reach package copying")
+            val personalNote = withCol { addBasicNote("added during copy", "keep this note") }
+            releaseCopy.countDown()
+
+            assertEquals(expected, attempt.await())
+            assertCounts(expectedCount)
+            withCol { assertEquals(listOf("added during copy", "keep this note"), getNote(personalNote.id).fields.toList()) }
+            assertEquals(expected == InstallResult.Installed, getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+            assertFalse(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+            assertCacheEmpty()
+        } finally {
+            releaseCopy.countDown()
+            attempt.cancel()
+        }
+    }
 
     /** A failed Android commit updates memory even when the previous disk values are retained. */
     private fun failOneCommit(

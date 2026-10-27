@@ -11,16 +11,26 @@ import anki.search.SearchNode
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.common.destinations.BrowserDestination
 import com.ichi2.anki.common.destinations.navigate
+import com.ichi2.anki.libanki.Collection
 import com.ichi2.anki.libanki.importCsvRaw
 import com.ichi2.anki.observability.undoableOp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-suspend fun importAnkiPackageUndoable(input: ByteArray): ByteArray {
+suspend fun importAnkiPackageUndoable(input: ByteArray): ByteArray = checkNotNull(importAnkiPackageUndoable(input) { true })
+
+/** Runs [beforeImport] and the import in the same serialized collection access; false skips import. */
+internal suspend fun importAnkiPackageUndoable(
+    input: ByteArray,
+    beforeImport: Collection.() -> Boolean,
+): ByteArray? {
     val request = ImportAnkiPackageRequest.parseFrom(input)
     val path = Uri.encode(request.packagePath, "/")
     return withContext(Dispatchers.Main) {
-        val output = withCol { importAnkiPackage(path, request.options) }
+        val output =
+            withCol {
+                if (beforeImport()) importAnkiPackage(path, request.options) else null
+            } ?: return@withContext null
         undoableOp { output.changes }
         output.toByteArray()
     }

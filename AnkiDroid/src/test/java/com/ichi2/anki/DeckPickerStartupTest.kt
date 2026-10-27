@@ -4,6 +4,7 @@ package com.ichi2.anki
 
 import android.content.SharedPreferences
 import android.content.res.AssetManager
+import android.os.Bundle
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,6 +12,7 @@ import com.ichi2.anki.DefaultDeckInstaller.Companion.PREF_DEFAULT_DECK_IMPORTED
 import com.ichi2.anki.DefaultDeckInstaller.Companion.PREF_DEFAULT_DECK_IMPORT_STARTED
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.deckpicker.DeckPickerViewModel.AnkiDroidEnvironment
+import com.ichi2.anki.dialogs.DeckPickerBackupNoSpaceLeftDialog
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.testutils.SingleViewModelFactory
 import com.ichi2.testutils.BackupManagerTestUtilities
@@ -32,6 +34,7 @@ import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
 import java.util.concurrent.CountDownLatch
@@ -232,6 +235,71 @@ class DeckPickerStartupTest : RobolectricTest() {
         }
     }
 
+    @Test
+    fun `startup dialogs wait for restart when import finishes after state is saved`() {
+        assertStartupWaitsWhileStopped(failImport = false)
+    }
+
+    @Test
+    fun `failed import feedback waits for restart after state is saved`() {
+        assertStartupWaitsWhileStopped(failImport = true)
+    }
+
+    private fun assertStartupWaitsWhileStopped(failImport: Boolean) {
+        val copyStarted = CountDownLatch(1)
+        val releaseCopy = CountDownLatch(1)
+        val assets = mock<AssetManager>()
+        whenever(assets.open(DefaultDeckInstaller.ASSET_NAME)).thenAnswer {
+            copyStarted.countDown()
+            check(releaseCopy.await(10, TimeUnit.SECONDS)) { "Package copying was not released" }
+            if (failImport) {
+                ByteArrayInputStream("This is not an Anki package".toByteArray())
+            } else {
+                targetContext.assets.open(DefaultDeckInstaller.ASSET_NAME)
+            }
+        }
+        lateinit var controller: ActivityController<StarterDeckPicker>
+        try {
+            withStarterDeckStartup(assets = assets, onController = { controller = it }) {
+                advanceRobolectricLooperUntil { copyStarted.count == 0L }
+                controller.pause().saveInstanceState(Bundle()).stop()
+                assertTrue(supportFragmentManager.isStateSaved)
+                // Force a startup screen which commits a DialogFragment transaction.
+                getPreferences().edit { putBoolean("noSpaceLeft", true) }
+                releaseCopy.countDown()
+                advanceRobolectricLooperUntil {
+                    val copiedPackageWasRemoved = cacheDir.listFiles()!!.none { it.name.startsWith("starter-deck-") }
+                    copiedPackageWasRemoved &&
+                        getPreferences().getBoolean(
+                            if (failImport) PREF_DEFAULT_DECK_IMPORT_STARTED else PREF_DEFAULT_DECK_IMPORTED,
+                            false,
+                        ) && (failImport || viewModel.loadDeckCounts?.isCompleted == true)
+                }
+
+                assertTrue(getPreferences().getBoolean("noSpaceLeft", false), "Startup UI must wait until the activity restarts")
+                assertFalse(supportFragmentManager.fragments.any { it is DeckPickerBackupNoSpaceLeftDialog })
+                assertNull(snackbarAction, "Import failure feedback must wait until the activity restarts")
+
+                controller.start().resume().visible()
+                advanceRobolectricLooperUntil {
+                    supportFragmentManager.fragments.any { it is DeckPickerBackupNoSpaceLeftDialog }
+                }
+                assertFalse(getPreferences().getBoolean("noSpaceLeft", false))
+                if (failImport) {
+                    advanceRobolectricLooperUntil { snackbarAction != null }
+                    assertEquals(getString(com.ichi2.anki.api.R.string.starter_deck_install_failed), snackbarText)
+                    assertEquals(getString(CommonString.retry), snackbarAction?.text.toString())
+                    assertEquals(0, col.cardCount())
+                } else {
+                    awaitStarterDeckDisplayed(this)
+                    assertEquals(840, col.cardCount())
+                }
+            }
+        } finally {
+            releaseCopy.countDown()
+        }
+    }
+
     private fun withAutomaticSyncCheck(block: (List<Int>) -> Unit) {
         val countsAtSyncCheck = mutableListOf<Int>()
         mockkObject(NetworkUtils)
@@ -250,6 +318,7 @@ class DeckPickerStartupTest : RobolectricTest() {
         requested: Boolean = true,
         assets: AssetManager? = null,
         autoSync: Boolean = false,
+        onController: (ActivityController<StarterDeckPicker>) -> Unit = {},
         block: StarterDeckPicker.() -> Unit,
     ) {
         setIntroductionSlidesShown(true)
@@ -270,6 +339,7 @@ class DeckPickerStartupTest : RobolectricTest() {
         val controller = Robolectric.buildActivity(StarterDeckPicker::class.java, intent)
         saveControllerForCleanup(controller)
         controller.get().packageAssets = assets
+        onController(controller)
         try {
             controller
                 .create()

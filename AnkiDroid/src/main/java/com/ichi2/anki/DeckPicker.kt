@@ -68,6 +68,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.flowWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.withStarted
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.work.NetworkType
@@ -986,7 +987,7 @@ open class DeckPicker :
                     if (intent.getBooleanExtra(EXTRA_INSTALL_STARTER_DECK, false)) {
                         lifecycleScope.launch {
                             installStarterDeckIfRequested()
-                            finishStartup()
+                            withStarted { finishStartup() }
                         }
                     } else {
                         finishStartup()
@@ -1969,9 +1970,11 @@ open class DeckPicker :
             throw cancelled
         } catch (error: Exception) {
             Timber.e(error, "Could not install the starter deck")
-            showSnackbar(com.ichi2.anki.api.R.string.starter_deck_install_failed, Snackbar.LENGTH_INDEFINITE) {
-                setAction(CommonString.retry) {
-                    lifecycleScope.launch { installStarterDeckIfRequested() }
+            withStarted {
+                showSnackbar(com.ichi2.anki.api.R.string.starter_deck_install_failed, Snackbar.LENGTH_INDEFINITE) {
+                    setAction(CommonString.retry) {
+                        lifecycleScope.launch { installStarterDeckIfRequested() }
+                    }
                 }
             }
         }
