@@ -225,6 +225,7 @@ import com.ichi2.utils.positiveButton
 import com.ichi2.utils.show
 import com.ichi2.utils.showDialogIfWebViewOutdated
 import com.ichi2.utils.title
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
@@ -964,20 +965,31 @@ open class DeckPicker :
                     // Set flowOfStartupResponse to null after handling so it isn't re-emitted on resume.
                     // Must stay here: clearing in ViewModel would break cold start (collector is only active at RESUMED).
                     viewModel.flowOfStartupResponse.value = null
-                    invalidateOptionsMenu()
-                    showStartupScreensAndDialogs(sharedPrefs(), 0)
 
-                    if (tryShowStudyOptionsPanel()) {
-                        ResizablePaneManager(
-                            parentLayout = requireNotNull(binding.deckpickerXlView) { "deckpickerXlView" },
-                            divider = requireNotNull(binding.resizingDivider) { "resizingDivider" },
-                            startPane = deckPickerBinding.root,
-                            endPane = requireNotNull(binding.studyoptionsFragment) { "studyoptionsFragment" },
-                            sharedPrefs = Prefs.getUiConfig(this),
-                            startPaneWeightKey = PREF_DECK_PICKER_PANE_WEIGHT,
-                            endPaneWeightKey = PREF_STUDY_OPTIONS_PANE_WEIGHT,
-                            onResizingChanged = { isResizing -> fragment?.onResizingChanged(isResizing) },
-                        )
+                    fun finishStartup() {
+                        invalidateOptionsMenu()
+                        showStartupScreensAndDialogs(sharedPrefs(), 0)
+
+                        if (tryShowStudyOptionsPanel()) {
+                            ResizablePaneManager(
+                                parentLayout = requireNotNull(binding.deckpickerXlView) { "deckpickerXlView" },
+                                divider = requireNotNull(binding.resizingDivider) { "resizingDivider" },
+                                startPane = deckPickerBinding.root,
+                                endPane = requireNotNull(binding.studyoptionsFragment) { "studyoptionsFragment" },
+                                sharedPrefs = Prefs.getUiConfig(this),
+                                startPaneWeightKey = PREF_DECK_PICKER_PANE_WEIGHT,
+                                endPaneWeightKey = PREF_STUDY_OPTIONS_PANE_WEIGHT,
+                                onResizingChanged = { isResizing -> fragment?.onResizingChanged(isResizing) },
+                            )
+                        }
+                    }
+                    if (intent.getBooleanExtra(EXTRA_INSTALL_STARTER_DECK, false)) {
+                        lifecycleScope.launch {
+                            installStarterDeckIfRequested()
+                            finishStartup()
+                        }
+                    } else {
+                        finishStartup()
                     }
                 }
                 is StartupResponse.FatalError -> {
@@ -1942,6 +1954,27 @@ open class DeckPicker :
     @VisibleForTesting(otherwise = VisibleForTesting.NONE)
     fun addNote(did: DeckId? = null) {
         viewModel.addNote(did, true)
+    }
+
+    private suspend fun installStarterDeckIfRequested() {
+        if (!intent.getBooleanExtra(EXTRA_INSTALL_STARTER_DECK, false)) return
+        try {
+            if (DefaultDeckInstaller(this).installIfEligible(requestedByLocalSetup = true) ==
+                DefaultDeckInstaller.InstallResult.Installed
+            ) {
+                // Startup may still own the first ordinary refresh, which updateDeckList() skips.
+                viewModel.reloadDeckCounts().join()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Timber.e(error, "Could not install the starter deck")
+            showSnackbar(com.ichi2.anki.api.R.string.starter_deck_install_failed, Snackbar.LENGTH_INDEFINITE) {
+                setAction(CommonString.retry) {
+                    lifecycleScope.launch { installStarterDeckIfRequested() }
+                }
+            }
+        }
     }
 
     private fun showStartupScreensAndDialogs(

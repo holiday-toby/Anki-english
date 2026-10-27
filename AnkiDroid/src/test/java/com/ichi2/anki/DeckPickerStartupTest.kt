@@ -3,28 +3,43 @@
 package com.ichi2.anki
 
 import android.content.SharedPreferences
+import android.content.res.AssetManager
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ichi2.anki.DefaultDeckInstaller.Companion.PREF_DEFAULT_DECK_IMPORTED
+import com.ichi2.anki.DefaultDeckInstaller.Companion.PREF_DEFAULT_DECK_IMPORT_STARTED
 import com.ichi2.anki.deckpicker.DeckPickerViewModel
 import com.ichi2.anki.deckpicker.DeckPickerViewModel.AnkiDroidEnvironment
+import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.testutils.SingleViewModelFactory
 import com.ichi2.testutils.BackupManagerTestUtilities
+import com.ichi2.testutils.ext.snackbarAction
+import com.ichi2.testutils.ext.snackbarText
+import com.ichi2.utils.NetworkUtils
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import kotlinx.coroutines.Job
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doCallRealMethod
+import org.mockito.kotlin.mock
 import org.mockito.kotlin.spy
 import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.annotation.Config
+import java.io.ByteArrayInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -131,4 +146,156 @@ class DeckPickerStartupTest : RobolectricTest() {
                 BackupManagerTestUtilities.reset()
             }
         }
+
+    @Test
+    fun `explicit local startup imports 840 cards and refreshes the displayed deck`() {
+        withStarterDeckStartup {
+            awaitStarterDeckDisplayed(this)
+
+            assertEquals(840, col.noteCount())
+            assertEquals(840, col.cardCount())
+            assertTrue(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+            assertNull(snackbarAction)
+        }
+    }
+
+    @Test
+    fun `startup without the local setup extra leaves an empty collection untouched`() {
+        // Even an interrupted earlier import must not opt a normal launch into retrying.
+        getPreferences().edit { putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, true) }
+        withAutomaticSyncCheck { countsAtSyncCheck ->
+            withStarterDeckStartup(requested = false, autoSync = true) {
+                advanceRobolectricLooperUntil { countsAtSyncCheck.isNotEmpty() }
+                assertEquals(listOf(0), countsAtSyncCheck)
+                assertEquals(0, col.noteCount())
+                assertEquals(0, col.cardCount())
+                assertFalse(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+                assertTrue(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+                assertNull(snackbarAction)
+            }
+        }
+    }
+
+    @Test
+    fun `explicit local startup preserves a non-empty collection`() {
+        val original = addBasicNote("personal front", "personal back")
+        withStarterDeckStartup {
+            assertEquals(1, col.noteCount())
+            assertEquals(1, col.cardCount())
+            assertEquals(listOf("personal front", "personal back"), col.getNote(original.id).fields.toList())
+            assertFalse(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+            assertFalse(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+            assertNull(snackbarAction)
+        }
+    }
+
+    @Test
+    fun `failed package import keeps startup usable and retry imports the same local deck`() {
+        val invalidAssets = mock<AssetManager>()
+        whenever(invalidAssets.open(DefaultDeckInstaller.ASSET_NAME)).thenAnswer {
+            ByteArrayInputStream("This is not an Anki package".toByteArray())
+        }
+        withAutomaticSyncCheck { countsAtSyncCheck ->
+            withStarterDeckStartup(assets = invalidAssets, autoSync = true) {
+                advanceRobolectricLooperUntil { snackbarAction != null }
+
+                advanceRobolectricLooperUntil { countsAtSyncCheck.isNotEmpty() }
+                assertEquals(listOf(0), countsAtSyncCheck, "Import failure must still finish normal startup")
+                assertTrue(CollectionManager.isOpenUnsafe())
+                assertFalse(isFinishing)
+                assertFalse(isDestroyed)
+                assertEquals(0, col.cardCount())
+                assertTrue(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+                assertFalse(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+                assertEquals(getString(com.ichi2.anki.api.R.string.starter_deck_install_failed), snackbarText)
+                val retry = assertNotNull(snackbarAction)
+                assertEquals(getString(CommonString.retry), retry.text.toString())
+
+                packageAssets = null
+                retry.performClick()
+                awaitStarterDeckDisplayed(this)
+                assertEquals(840, col.noteCount())
+                assertEquals(840, col.cardCount())
+                assertTrue(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+            }
+        }
+    }
+
+    @Test
+    fun `local import completes before startup checks automatic sync`() {
+        withAutomaticSyncCheck { countsAtSyncCheck ->
+            withStarterDeckStartup(autoSync = true) {
+                advanceRobolectricLooperUntil { countsAtSyncCheck.isNotEmpty() }
+                assertEquals(listOf(840), countsAtSyncCheck)
+                awaitStarterDeckDisplayed(this)
+            }
+        }
+    }
+
+    private fun withAutomaticSyncCheck(block: (List<Int>) -> Unit) {
+        val countsAtSyncCheck = mutableListOf<Int>()
+        mockkObject(NetworkUtils)
+        try {
+            every { NetworkUtils.isOnline } answers {
+                countsAtSyncCheck.add(col.cardCount())
+                false // Exercise startup's auto-sync gate without contacting a server.
+            }
+            block(countsAtSyncCheck)
+        } finally {
+            unmockkObject(NetworkUtils)
+        }
+    }
+
+    private fun withStarterDeckStartup(
+        requested: Boolean = true,
+        assets: AssetManager? = null,
+        autoSync: Boolean = false,
+        block: StarterDeckPicker.() -> Unit,
+    ) {
+        setIntroductionSlidesShown(true)
+        InitialActivity.setUpgradedToLatestVersion(getPreferences())
+        getPreferences().edit {
+            putBoolean("backupPromptDisabled", true)
+            putBoolean(getResourceString(R.string.automatic_sync_choice_key), autoSync)
+        }
+        Prefs.allowSyncOnMeteredConnections = true
+        Prefs.lastSyncTime = 0
+        BackupManagerTestUtilities.setupSpaceForBackup(targetContext)
+        val intent =
+            DeckPicker
+                .getIntent(
+                    targetContext,
+                    installStarterDeck = requested,
+                ).setClass(targetContext, StarterDeckPicker::class.java)
+        val controller = Robolectric.buildActivity(StarterDeckPicker::class.java, intent)
+        saveControllerForCleanup(controller)
+        controller.get().packageAssets = assets
+        try {
+            controller
+                .create()
+                .start()
+                .resume()
+                .visible()
+            val activity = controller.get()
+            advanceRobolectricLooperUntil {
+                activity.viewModel.startupJob?.isCompleted == true && activity.viewModel.flowOfStartupResponse.value == null
+            }
+            activity.block()
+        } finally {
+            BackupManagerTestUtilities.reset()
+        }
+    }
+
+    private fun awaitStarterDeckDisplayed(activity: DeckPicker) {
+        advanceRobolectricLooperUntil {
+            activity.viewModel.flowOfDeckList.value.data
+                .any { it.fullDeckName == "上海初中英语词汇" }
+        }
+    }
+
+    class StarterDeckPicker : DeckPicker() {
+        var packageAssets: AssetManager? = null
+
+        override fun getAssets(): AssetManager = packageAssets ?: super.getAssets()
+    }
 }
