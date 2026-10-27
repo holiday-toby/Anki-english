@@ -56,6 +56,7 @@
 - `audio_filename(entry: DeckEntry) -> str` derives a repeatable, filesystem- and Anki-sound-safe WAV filename from the stable GUID (for example, `audio_<hex-guid>.wav`); keep the raw stable GUID as the note GUID.
 - `render_audio(entries: list[DeckEntry], voice_model: Path, audio_dir: Path) -> dict[str, Path]` writes one WAV per entry using Piper.
 - `write_package(entries: list[DeckEntry], audio_dir: Path, output_path: Path) -> None` writes the deck and the supplied sound media into a standard `.apkg`.
+- The script CLI supports `--report-missing-ipa` with `--tsv`, `--ipa`, and `--overrides`, and package generation with those three inputs plus `--voice` and `--output`.
 
 - [ ] **Step 1: Write parser and GUID tests**
 
@@ -114,7 +115,7 @@ Also assert `audio_filename()` is deterministic and contains only safe filename 
 - [ ] **Step 5: Run the generator tests and confirm they pass**
 
 Run: `python3 -m unittest discover -s tools/starter-deck -p 'test_*.py' -v`
-Expected: PASS without downloading the voice model; tests use local fixture audio. The same-spelling `miss`/`Miss` rows remain separate because their Chinese meanings and Units differ.
+Expected: PASS without downloading the voice model; tests use local fixture audio. Add a focused CLI test that invokes `--report-missing-ipa` against fixture files and verifies the reported missing entries. The same-spelling `miss`/`Miss` rows remain separate because their Chinese meanings and Units differ.
 
 - [ ] **Step 6: Commit the builder and tests**
 
