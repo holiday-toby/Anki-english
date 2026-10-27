@@ -9,9 +9,11 @@ No voice models are downloaded by this module.
 
 from dataclasses import dataclass
 from pathlib import Path
+import argparse
 import csv
 import html
 import re
+import tempfile
 import wave
 
 import genanki
@@ -77,12 +79,12 @@ def missing_pronunciations(entries: list[DeckEntry], ipa_path: Path,
                               if not _lookup(entry.english.strip(), source, overrides)))
 
 
-def _validate_entries(entries: list[DeckEntry]) -> None:
+def _validate_entries(entries: list[DeckEntry], require_ipa: bool = True) -> None:
     seen = set()
     for entry in entries:
         if not all((entry.english.strip(), entry.chinese.strip(), entry.unit.strip())):
             raise ValueError('English, Chinese, and Unit must not be blank')
-        if not entry.ipa.strip():
+        if require_ipa and not entry.ipa.strip():
             raise ValueError(f'Missing IPA for {entry.english}')
         if not re.fullmatch(r'Unit [1-9][0-9]*', entry.unit):
             raise ValueError(f'Expected Unit N, got {entry.unit!r}')
@@ -92,7 +94,8 @@ def _validate_entries(entries: list[DeckEntry]) -> None:
         seen.add(key)
 
 
-def load_entries(tsv_path: Path, ipa_path: Path, overrides_path: Path) -> list[DeckEntry]:
+def _load_entries(tsv_path: Path, ipa_path: Path, overrides_path: Path,
+                  require_ipa: bool) -> list[DeckEntry]:
     source = _pronunciations(ipa_path)
     overrides = _pronunciations(overrides_path)
     entries = []
@@ -101,8 +104,12 @@ def load_entries(tsv_path: Path, ipa_path: Path, overrides_path: Path) -> list[D
             raise ValueError(f'{tsv_path}:{line_number}: expected English, Chinese, Unit')
         english, chinese, unit = row
         entries.append(DeckEntry(english, _lookup(english, source, overrides), chinese, unit))
-    _validate_entries(entries)
+    _validate_entries(entries, require_ipa=require_ipa)
     return entries
+
+
+def load_entries(tsv_path: Path, ipa_path: Path, overrides_path: Path) -> list[DeckEntry]:
+    return _load_entries(tsv_path, ipa_path, overrides_path, require_ipa=True)
 
 
 def audio_filename(entry: DeckEntry) -> str:
@@ -165,3 +172,33 @@ def write_package(entries: list[DeckEntry], audio_dir: Path, output_path: Path) 
     package.media_files = [str(path) for path in audio_paths]
     output_path.parent.mkdir(parents=True, exist_ok=True)
     package.write_to_file(str(output_path), timestamp=1761494400)
+
+
+def main(argv=None) -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--tsv', required=True, type=Path)
+    parser.add_argument('--ipa', required=True, type=Path)
+    parser.add_argument('--overrides', required=True, type=Path)
+    parser.add_argument('--report-missing-ipa', action='store_true')
+    parser.add_argument('--voice', type=Path)
+    parser.add_argument('--output', type=Path)
+    args = parser.parse_args(argv)
+    if not args.report_missing_ipa and (args.voice is None or args.output is None):
+        parser.error('package generation requires --voice and --output')
+    try:
+        if args.report_missing_ipa:
+            entries = _load_entries(args.tsv, args.ipa, args.overrides, require_ipa=False)
+            for english in missing_pronunciations(entries, args.ipa, args.overrides):
+                print(english)
+        else:
+            entries = load_entries(args.tsv, args.ipa, args.overrides)
+            with tempfile.TemporaryDirectory(prefix='shanghai-deck-audio-') as temp_dir:
+                audio_dir = Path(temp_dir)
+                render_audio(entries, args.voice, audio_dir)
+                write_package(entries, audio_dir, args.output)
+    except (ValueError, OSError) as error:
+        parser.error(str(error))
+
+
+if __name__ == '__main__':
+    main()

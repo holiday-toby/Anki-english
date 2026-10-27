@@ -170,3 +170,68 @@ class PackageTest(unittest.TestCase):
         with patch('generate_deck.stable_guid', return_value='a/b]'):
             self.assertEqual(audio_filename(DeckEntry('miss', '', '错过', 'Unit 21')),
                              '612f625d.wav')
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_report_missing_ipa_prints_uncovered_entries_without_voice(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            tsv = root / 'words.tsv'
+            tsv.write_text('#separator:Tab\n#columns:English\tChinese\tUnit\n'
+                           'miss\t思念\tUnit 21\nlook after\t照顾\tUnit 1\n'
+                           'absent\t未覆盖\tUnit 1\nother\t其他\tUnit 2\n', encoding='utf-8')
+            ipa = root / 'ipa.tsv'
+            ipa.write_text('miss\t/mɪs/\n', encoding='utf-8')
+            overrides = root / 'overrides.tsv'
+            overrides.write_text('look after\t/lʊk ˈɑːftə/\n', encoding='utf-8')
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).with_name('generate_deck.py')),
+                 '--tsv', str(tsv), '--ipa', str(ipa), '--overrides', str(overrides),
+                 '--report-missing-ipa'], capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), ['absent', 'other'])
+            self.assertEqual(result.stderr, '')
+
+    def test_package_mode_requires_voice_and_output(self):
+        import subprocess
+        import sys
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name('generate_deck.py')),
+             '--tsv', 'words.tsv', '--ipa', 'ipa.tsv', '--overrides', 'overrides.tsv'],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn('--voice', result.stderr)
+        self.assertIn('--output', result.stderr)
+
+    def test_package_mode_renders_audio_and_writes_package(self):
+        import zipfile
+        from unittest.mock import patch
+        import generate_deck
+
+        class FixtureVoice:
+            def synthesize_wav(self, text, output):
+                output.setparams((1, 2, 22050, 0, 'NONE', 'not compressed'))
+                output.writeframes(b'\0\0' * len(text))
+
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            tsv = root / 'words.tsv'
+            tsv.write_text('miss\t思念\tUnit 21\n', encoding='utf-8')
+            ipa = root / 'ipa.tsv'
+            ipa.write_text('miss\t/mɪs/\n', encoding='utf-8')
+            overrides = root / 'overrides.tsv'
+            overrides.touch()
+            model = root / 'voice.onnx'
+            model.touch()
+            output = root / 'deck.apkg'
+            with patch('piper.PiperVoice.load', return_value=FixtureVoice()):
+                generate_deck.main(['--tsv', str(tsv), '--ipa', str(ipa),
+                                    '--overrides', str(overrides), '--voice', str(model),
+                                    '--output', str(output)])
+            with zipfile.ZipFile(output) as archive:
+                self.assertIn('collection.anki2', archive.namelist())
+                self.assertTrue(archive.read('0').startswith(b'RIFF'))
