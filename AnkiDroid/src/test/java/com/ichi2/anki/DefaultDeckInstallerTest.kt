@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import android.content.res.AssetManager
+import android.util.Log
 import androidx.core.content.edit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ichi2.anki.CollectionManager.withCol
@@ -23,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import timber.log.Timber
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -58,7 +60,7 @@ class DefaultDeckInstallerTest : RobolectricTest() {
     @Test
     fun `no local setup request leaves an empty collection untouched`() =
         runTest {
-            // The three-result contract uses AlreadyInstalled for an unrequested no-op as well.
+            // AlreadyInstalled also represents an unrequested no-op.
             assertEquals(InstallResult.AlreadyInstalled, DefaultDeckInstaller(installerContext, "missing.apkg").installIfEligible(false))
 
             assertCounts(0)
@@ -164,6 +166,20 @@ class DefaultDeckInstallerTest : RobolectricTest() {
         }
 
     @Test
+    fun `initial setup request cannot continue an in-progress import`() =
+        runTest {
+            addBasicNote("partially imported", "retained")
+            getPreferences().edit(commit = true) { putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, true) }
+
+            assertEquals(InstallResult.RetryRequired, DefaultDeckInstaller(installerContext).installIfEligible(true))
+
+            assertCounts(1)
+            assertFalse(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+            assertTrue(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+            assertCacheEmpty()
+        }
+
+    @Test
     fun `retry after import but before completion marker does not duplicate notes or cards`() =
         runTest {
             val preferences = getPreferences()
@@ -180,7 +196,7 @@ class DefaultDeckInstallerTest : RobolectricTest() {
             assertTrue(preferences.getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
             assertCacheEmpty()
 
-            assertEquals(InstallResult.Installed, DefaultDeckInstaller(installerContext).installIfEligible(true))
+            assertEquals(InstallResult.Installed, DefaultDeckInstaller(installerContext).installIfEligible(true, explicitRetry = true))
 
             assertCounts(840)
             assertTrue(preferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
@@ -227,7 +243,7 @@ class DefaultDeckInstallerTest : RobolectricTest() {
                 assertFalse(persistedPreferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
                 assertCacheEmpty()
 
-                assertEquals(InstallResult.Installed, DefaultDeckInstaller(installerContext).installIfEligible(true))
+                assertEquals(InstallResult.Installed, DefaultDeckInstaller(installerContext).installIfEligible(true, explicitRetry = true))
 
                 assertCounts(840)
                 assertFalse(preferences.contains(PREF_DEFAULT_DECK_IMPORT_STARTED))
@@ -252,6 +268,85 @@ class DefaultDeckInstallerTest : RobolectricTest() {
             assertNoteAddedWhileCopying(previouslyStarted = true, expected = InstallResult.Installed, expectedCount = 841)
         }
 
+    @Test
+    fun `failed cleanup logs a warning without masking successful import`() =
+        runTest { assertFailedCleanupPreservesOutcome(failImport = false) }
+
+    @Test
+    fun `failed cleanup logs a warning without masking the original import failure`() =
+        runTest { assertFailedCleanupPreservesOutcome(failImport = true) }
+
+    private suspend fun assertFailedCleanupPreservesOutcome(failImport: Boolean) {
+        val warnings = mutableListOf<String>()
+        val tree =
+            object : Timber.Tree() {
+                override fun log(
+                    priority: Int,
+                    tag: String?,
+                    message: String,
+                    t: Throwable?,
+                ) {
+                    if (priority == Log.WARN) warnings.add(message)
+                }
+            }
+        val preferences = getPreferences()
+        var undeletablePackage: File? = null
+        SharedPreferencesTestHook.override = {
+            object : SharedPreferences by preferences {
+                override fun edit(): SharedPreferences.Editor {
+                    val editor = preferences.edit()
+                    var replacePackage = false
+                    return object : SharedPreferences.Editor by editor {
+                        override fun putBoolean(
+                            key: String,
+                            value: Boolean,
+                        ): SharedPreferences.Editor {
+                            val replacementKey = if (failImport) PREF_DEFAULT_DECK_IMPORT_STARTED else PREF_DEFAULT_DECK_IMPORTED
+                            if (key == replacementKey && value) replacePackage = true
+                            editor.putBoolean(key, value)
+                            return this
+                        }
+
+                        override fun remove(key: String): SharedPreferences.Editor {
+                            editor.remove(key)
+                            return this
+                        }
+
+                        override fun commit(): Boolean {
+                            if (replacePackage) {
+                                // A nonempty directory makes File.delete() fail deterministically.
+                                val packageFile = importCache.listFiles()!!.single()
+                                check(packageFile.delete())
+                                check(packageFile.mkdir())
+                                File(packageFile, "prevent-deletion").writeText("fixture")
+                                undeletablePackage = packageFile
+                            }
+                            return editor.commit()
+                        }
+                    }
+                }
+            }
+        }
+        Timber.plant(tree)
+        try {
+            if (failImport) {
+                assertFailsWith<BackendException> { DefaultDeckInstaller(installerContext).installIfEligible(true) }
+                assertCounts(0)
+            } else {
+                assertEquals(InstallResult.Installed, DefaultDeckInstaller(installerContext).installIfEligible(true))
+                assertCounts(840)
+            }
+            val packageFile = assertNotNull(undeletablePackage)
+            assertTrue(packageFile.exists())
+            assertTrue(warnings.any { it.contains(packageFile.absolutePath) }, "Failed cleanup must identify the retained package")
+            assertEquals(!failImport, preferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
+        } finally {
+            Timber.uproot(tree)
+            SharedPreferencesTestHook.override = null
+            undeletablePackage?.deleteRecursively()
+        }
+    }
+
     private suspend fun CoroutineScope.assertNoteAddedWhileCopying(
         previouslyStarted: Boolean,
         expected: InstallResult,
@@ -270,7 +365,7 @@ class DefaultDeckInstallerTest : RobolectricTest() {
             object : ContextWrapper(installerContext) {
                 override fun getAssets(): AssetManager = assets
             }
-        val attempt = async(Dispatchers.IO) { DefaultDeckInstaller(context).installIfEligible(true) }
+        val attempt = async(Dispatchers.IO) { DefaultDeckInstaller(context).installIfEligible(true, explicitRetry = previouslyStarted) }
         try {
             assertTrue(copyStarted.await(10, TimeUnit.SECONDS), "The installer must reach package copying")
             val personalNote = withCol { addBasicNote("added during copy", "keep this note") }

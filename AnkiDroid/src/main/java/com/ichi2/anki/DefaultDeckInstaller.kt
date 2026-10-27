@@ -9,6 +9,7 @@ import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.common.preferences.sharedPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import java.io.File
 import java.io.IOException
 
@@ -21,15 +22,22 @@ internal class DefaultDeckInstaller(
         Installed,
         AlreadyInstalled,
         SkippedNonEmptyCollection,
+        RetryRequired,
     }
 
-    suspend fun installIfEligible(requestedByLocalSetup: Boolean): InstallResult {
+    /** Only the user's Retry action may continue a previously started import. */
+    suspend fun installIfEligible(
+        requestedByLocalSetup: Boolean,
+        explicitRetry: Boolean = false,
+    ): InstallResult {
         // An unrequested setup is a no-op, including when an earlier attempt was interrupted.
         if (!requestedByLocalSetup) return InstallResult.AlreadyInstalled
         val preferences = context.sharedPrefs()
         if (preferences.getBoolean(PREF_DEFAULT_DECK_IMPORTED, false)) return InstallResult.AlreadyInstalled
         // A prior attempt may have imported notes before its completion marker was saved.
         val previouslyStarted = preferences.getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false)
+        // Restored setup intents must never authorize continuing an interrupted import.
+        if (previouslyStarted && !explicitRetry) return InstallResult.RetryRequired
         if (!previouslyStarted && !withCol { isEmpty }) {
             return InstallResult.SkippedNonEmptyCollection
         }
@@ -69,7 +77,9 @@ internal class DefaultDeckInstaller(
             }
             return InstallResult.Installed
         } finally {
-            temporaryPackage.delete()
+            if (!temporaryPackage.delete() && temporaryPackage.exists()) {
+                Timber.w("Could not delete starter deck temporary package: %s", temporaryPackage.absolutePath)
+            }
         }
     }
 

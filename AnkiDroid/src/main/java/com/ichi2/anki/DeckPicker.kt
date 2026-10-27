@@ -503,6 +503,9 @@ open class DeckPicker :
     // ANDROID ACTIVITY METHODS
     // ----------------------------------------------------------------------------
 
+    private var starterDeckRequestConsumed = false
+    private var starterDeckRetryPending = false
+
     /** Called when the activity is first created.  */
     @Throws(SQLException::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -511,6 +514,8 @@ open class DeckPicker :
         }
 
         super.onCreate(savedInstanceState)
+        starterDeckRequestConsumed = savedInstanceState?.getBoolean(STATE_STARTER_DECK_REQUEST_CONSUMED) ?: false
+        starterDeckRetryPending = savedInstanceState?.getBoolean(STATE_STARTER_DECK_RETRY_PENDING) ?: false
         enableEdgeToEdge(
             statusBarStyle =
                 SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) {
@@ -984,9 +989,24 @@ open class DeckPicker :
                             )
                         }
                     }
-                    if (intent.getBooleanExtra(EXTRA_INSTALL_STARTER_DECK, false)) {
+                    val requestedByLocalSetup = intent.getBooleanExtra(EXTRA_INSTALL_STARTER_DECK, false)
+                    if (requestedByLocalSetup || starterDeckRetryPending) {
+                        val initialRequest = requestedByLocalSetup && !starterDeckRequestConsumed
+                        // Consume before suspending; saved state also protects an original launch intent
+                        // restored by Android after process death.
+                        starterDeckRequestConsumed = true
+                        intent.removeExtra(EXTRA_INSTALL_STARTER_DECK)
+                        if (initialRequest) starterDeckRetryPending = true
                         lifecycleScope.launch {
-                            installStarterDeckIfRequested()
+                            if (initialRequest) {
+                                installStarterDeck(explicitRetry = false)
+                            } else if (starterDeckRetryPending) {
+                                if (sharedPrefs().getBoolean(DefaultDeckInstaller.PREF_DEFAULT_DECK_IMPORTED, false)) {
+                                    starterDeckRetryPending = false
+                                } else {
+                                    withStarted { showStarterDeckRetry() }
+                                }
+                            }
                             withStarted { finishStartup() }
                         }
                     } else {
@@ -1636,6 +1656,8 @@ open class DeckPicker :
 
     public override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_STARTER_DECK_REQUEST_CONSUMED, starterDeckRequestConsumed)
+        outState.putBoolean(STATE_STARTER_DECK_RETRY_PENDING, starterDeckRetryPending)
         outState.putBoolean("mIsFABOpen", floatingActionMenu.isFABOpen)
         importColpkgListener?.let {
             if (it is DatabaseRestorationListener) {
@@ -1957,25 +1979,29 @@ open class DeckPicker :
         viewModel.addNote(did, true)
     }
 
-    private suspend fun installStarterDeckIfRequested() {
-        if (!intent.getBooleanExtra(EXTRA_INSTALL_STARTER_DECK, false)) return
+    private suspend fun installStarterDeck(explicitRetry: Boolean) {
         try {
-            if (DefaultDeckInstaller(this).installIfEligible(requestedByLocalSetup = true) ==
-                DefaultDeckInstaller.InstallResult.Installed
-            ) {
+            val result = DefaultDeckInstaller(this).installIfEligible(requestedByLocalSetup = true, explicitRetry = explicitRetry)
+            starterDeckRetryPending = result == DefaultDeckInstaller.InstallResult.RetryRequired
+            if (result == DefaultDeckInstaller.InstallResult.Installed) {
                 // Startup may still own the first ordinary refresh, which updateDeckList() skips.
                 viewModel.reloadDeckCounts().join()
+            } else if (starterDeckRetryPending) {
+                withStarted { showStarterDeckRetry() }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
             Timber.e(error, "Could not install the starter deck")
-            withStarted {
-                showSnackbar(com.ichi2.anki.api.R.string.starter_deck_install_failed, Snackbar.LENGTH_INDEFINITE) {
-                    setAction(CommonString.retry) {
-                        lifecycleScope.launch { installStarterDeckIfRequested() }
-                    }
-                }
+            starterDeckRetryPending = true
+            withStarted { showStarterDeckRetry() }
+        }
+    }
+
+    private fun showStarterDeckRetry() {
+        showSnackbar(com.ichi2.anki.api.R.string.starter_deck_install_failed, Snackbar.LENGTH_INDEFINITE) {
+            setAction(CommonString.retry) {
+                lifecycleScope.launch { installStarterDeck(explicitRetry = true) }
             }
         }
     }
@@ -2599,6 +2625,9 @@ open class DeckPicker :
 
         /** Requests the starter deck when setting up a new local collection. */
         const val EXTRA_INSTALL_STARTER_DECK = "installStarterDeck"
+
+        private const val STATE_STARTER_DECK_REQUEST_CONSUMED = "starterDeckRequestConsumed"
+        private const val STATE_STARTER_DECK_RETRY_PENDING = "starterDeckRetryPending"
 
         /**
          * Available options performed by other activities (request codes for onActivityResult())

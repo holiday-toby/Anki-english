@@ -2,6 +2,7 @@
 
 package com.ichi2.anki
 
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.res.AssetManager
 import android.os.Bundle
@@ -37,6 +38,7 @@ import org.robolectric.Robolectric
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import java.io.ByteArrayInputStream
+import java.io.FileNotFoundException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
@@ -221,6 +223,63 @@ class DeckPickerStartupTest : RobolectricTest() {
                 assertEquals(840, col.cardCount())
                 assertTrue(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
             }
+        }
+    }
+
+    @Test
+    fun `recreation after failed import requires the retry action to continue`() {
+        assertRecreationRequiresRetry(failBeforeImport = false)
+    }
+
+    @Test
+    fun `saved state consumes setup request even when copying failed before import started`() {
+        assertRecreationRequiresRetry(failBeforeImport = true)
+    }
+
+    private fun assertRecreationRequiresRetry(failBeforeImport: Boolean) {
+        val invalidAssets = mock<AssetManager>()
+        whenever(invalidAssets.open(DefaultDeckInstaller.ASSET_NAME)).thenAnswer {
+            if (failBeforeImport) throw FileNotFoundException("Simulated asset read failure")
+            ByteArrayInputStream("This is not an Anki package".toByteArray())
+        }
+        lateinit var controller: ActivityController<StarterDeckPicker>
+        lateinit var originalIntent: Intent
+        withStarterDeckStartup(assets = invalidAssets, onController = {
+            controller = it
+            originalIntent = Intent(it.get().intent)
+        }) {
+            advanceRobolectricLooperUntil { snackbarAction != null }
+            assertEquals(!failBeforeImport, getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, false))
+            // Model notes retained by a failed backend import. Early asset failures leave no notes.
+            if (!failBeforeImport) addBasicNote("partial import", "retained")
+            val restored =
+                if (failBeforeImport) {
+                    val savedState = Bundle()
+                    controller
+                        .pause()
+                        .saveInstanceState(savedState)
+                        .stop()
+                        .destroy()
+                    // A new activity/ViewModel with the original launch intent models process restoration.
+                    Robolectric
+                        .buildActivity(StarterDeckPicker::class.java, originalIntent)
+                        .also {
+                            saveControllerForCleanup(it)
+                            it.setup(savedState)
+                        }.get()
+                } else {
+                    controller.recreate().get()
+                }
+            advanceRobolectricLooperUntil {
+                restored.snackbarAction != null || getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false)
+            }
+            assertFalse(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false), "Recreation must not import automatically")
+            assertEquals(if (failBeforeImport) 0 else 1, col.cardCount())
+            assertEquals(restored.getString(com.ichi2.anki.api.R.string.starter_deck_install_failed), restored.snackbarText)
+            assertNotNull(restored.snackbarAction).performClick()
+            awaitStarterDeckDisplayed(restored)
+            assertEquals(if (failBeforeImport) 840 else 841, col.cardCount())
+            assertTrue(getPreferences().getBoolean(PREF_DEFAULT_DECK_IMPORTED, false))
         }
     }
 
