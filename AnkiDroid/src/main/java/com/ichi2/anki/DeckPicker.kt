@@ -2561,6 +2561,9 @@ open class DeckPicker :
          */
         const val EXTRA_SYNC_FROM_LOGIN = "syncFromLogin"
 
+        /** Requests the starter deck when setting up a new local collection. */
+        const val EXTRA_INSTALL_STARTER_DECK = "installStarterDeck"
+
         /**
          * Available options performed by other activities (request codes for onActivityResult())
          */
@@ -2584,9 +2587,13 @@ open class DeckPicker :
         fun getIntent(
             context: Context,
             autoSync: Boolean = false,
+            installStarterDeck: Boolean = false,
         ) = Intent(context, DeckPicker::class.java).apply {
             if (autoSync) {
                 putExtra(EXTRA_SYNC_FROM_LOGIN, true)
+            }
+            if (installStarterDeck) {
+                putExtra(EXTRA_INSTALL_STARTER_DECK, true)
             }
         }
     }

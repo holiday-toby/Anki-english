@@ -91,7 +91,25 @@ class IntroductionActivityTest : RobolectricTest() {
                 getPreferences().getBoolean(IntroductionActivity.PREF_INTRODUCTION_SLIDES_SHOWN, false),
                 equalTo(true),
             )
+            assertThat(
+                intent.getBooleanExtra(DeckPicker.EXTRA_INSTALL_STARTER_DECK, false),
+                equalTo(true),
+            )
         }
+
+    @Test
+    fun `Auto sync intent does not request the starter deck`() {
+        val intent = DeckPicker.getIntent(targetContext, autoSync = true)
+
+        assertThat(
+            intent.getBooleanExtra(DeckPicker.EXTRA_SYNC_FROM_LOGIN, false),
+            equalTo(true),
+        )
+        assertThat(
+            intent.getBooleanExtra(DeckPicker.EXTRA_INSTALL_STARTER_DECK, false),
+            equalTo(false),
+        )
+    }
 
     private fun IntroductionActivity.clickSync() {
         supportFragmentManager.setFragmentResult(
