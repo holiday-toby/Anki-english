@@ -148,6 +148,7 @@ class ReviewerAppearanceTest : RobolectricTest() {
         addBasicNote("Hello", "World")
         val reviewer = ReviewerTest.startReviewer(this)
         reviewer.displayCardAnswer()
+        advanceRobolectricLooper()
         for ((button, label) in listOf(
             R.id.flashcard_layout_ease1 to R.id.ease1,
             R.id.flashcard_layout_ease2 to R.id.ease2,
@@ -155,7 +156,7 @@ class ReviewerAppearanceTest : RobolectricTest() {
             R.id.flashcard_layout_ease4 to R.id.ease4,
         )) {
             val view = reviewer.findViewById<ViewGroup>(button)
-            assertTrue(view.layoutParams.height >= 48.dp.toPx(reviewer))
+            assertTrue(view.height >= 48.dp.toPx(reviewer))
             assertEquals(label, view.getChildAt(0).id)
         }
     }
@@ -260,6 +261,115 @@ class ReviewerAppearanceTest : RobolectricTest() {
                 assertTrue(text.right <= chip.width - chip.paddingRight)
             }
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `actual answers fit narrow enlarged text and return to four columns when wide`() {
+        RuntimeEnvironment.setQualifiers("w320dp-h640dp-mdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        addBasicNote("Hello", "World")
+        val reviewer = ReviewerTest.startReviewer(this)
+        reviewer.displayCardAnswer()
+        advanceRobolectricLooper()
+        val expectedIntervals = col.sched.describeNextStates(col.sched.currentQueueState()!!.states)
+        val ids = listOf(R.id.flashcard_layout_ease1, R.id.flashcard_layout_ease2, R.id.flashcard_layout_ease3, R.id.flashcard_layout_ease4)
+        val controls = ids.map { reviewer.findViewById<ViewGroup>(it) }
+        val dock = reviewer.findViewById<ViewGroup>(R.id.answer_options_layout)
+
+        fun layoutAt(width: Int) {
+            dock.measure(
+                View.MeasureSpec.makeMeasureSpec(width.dp.toPx(reviewer), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            dock.layout(0, 0, dock.measuredWidth, dock.measuredHeight)
+        }
+        layoutAt(320)
+        controls.forEachIndexed { index, control ->
+            val interval = control.getChildAt(1) as TextView
+            assertEquals(expectedIntervals[index], interval.text.toString())
+            assertTrue(interval.text.isNotEmpty())
+            for (text in control.children.filterIsInstance<TextView>()) assertTextFitsControl(text, control)
+        }
+
+        fun bounds(control: View): android.graphics.Rect =
+            android.graphics.Rect().also {
+                control.getDrawingRect(it)
+                dock.offsetDescendantRectToMyCoords(control, it)
+            }
+        assertTrue("Again and Hard stay in the first row", bounds(controls[0]).top == bounds(controls[1]).top)
+        assertTrue(
+            "Good and Easy follow them in reading order",
+            bounds(controls[2]).top > bounds(controls[0]).top && bounds(controls[2]).top == bounds(controls[3]).top,
+        )
+        layoutAt(640)
+        assertTrue("wide layout returns to the default four columns", controls.map { bounds(it).top }.distinct().size == 1)
+        controls.forEach { control -> control.children.filterIsInstance<TextView>().forEach { assertTextFitsControl(it, control) } }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `explicit rows top position hidden intervals and scaling survive enlarged text`() {
+        RuntimeEnvironment.setQualifiers("w320dp-h640dp-mdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        targetContext.sharedPrefs().edit {
+            putBoolean("showLargeAnswerButtons", true)
+            putInt("answerButtonSize", 50)
+            putString("answerButtonPosition", "top")
+        }
+        col.config.set("estTimes", false)
+        addBasicNote("Hello", "World")
+        val reviewer = ReviewerTest.startReviewer(this)
+        reviewer.displayCardAnswer()
+        advanceRobolectricLooper()
+        val dock = reviewer.findViewById<ViewGroup>(R.id.answer_options_layout)
+
+        fun bounds(id: Int): android.graphics.Rect =
+            android.graphics.Rect().also {
+                val view = reviewer.findViewById<View>(id)
+                view.getDrawingRect(it)
+                dock.offsetDescendantRectToMyCoords(view, it)
+            }
+        assertEquals(bounds(R.id.flashcard_layout_ease2).top, bounds(R.id.flashcard_layout_ease4).top)
+        assertTrue(bounds(R.id.flashcard_layout_ease1).top > bounds(R.id.flashcard_layout_ease2).top)
+        for (id in listOf(
+            R.id.flashcard_layout_ease1,
+            R.id.flashcard_layout_ease2,
+            R.id.flashcard_layout_ease3,
+            R.id.flashcard_layout_ease4,
+        )) {
+            val control = reviewer.findViewById<ViewGroup>(id)
+            assertTrue(control.height >= 48.dp.toPx(reviewer))
+            assertEquals(View.GONE, control.getChildAt(1).visibility)
+            assertTextFitsControl(control.getChildAt(0) as TextView, control)
+        }
+        assertTrue(
+            "top answer position stays above the card",
+            dock.parent.let { it as View }.top < reviewer.findViewById<View>(R.id.flashcard).top,
+        )
+    }
+
+    private fun assertTextFitsControl(
+        text: TextView,
+        control: ViewGroup,
+    ) {
+        assertTrue("${text.text} has lines", text.layout.lineCount > 0)
+        assertEquals(text.text.length, text.layout.getLineEnd(text.layout.lineCount - 1))
+        for (line in 0 until text.layout.lineCount) {
+            assertEquals(0, text.layout.getEllipsisCount(line))
+            assertTrue(
+                "${text.text} line $line glyphs fit width",
+                text.layout.getLineWidth(line) <= text.width - text.compoundPaddingLeft - text.compoundPaddingRight,
+            )
+        }
+        assertTrue(
+            "${text.text} all lines fit the text view",
+            text.layout.height <= text.height - text.compoundPaddingTop - text.compoundPaddingBottom,
+        )
+        assertTrue(text.left >= control.paddingLeft)
+        assertTrue(text.right <= control.width - control.paddingRight)
+        assertTrue(text.top >= control.paddingTop)
+        assertTrue(text.bottom <= control.height - control.paddingBottom)
     }
 
     private fun Reviewer.surfaceColor() =

@@ -191,6 +191,17 @@ class ReviewerScreenshotTest : ScreenshotTest() {
         }
     }
 
+    @Test
+    fun narrowLargeActualAnswers() {
+        RuntimeEnvironment.setQualifiers("w320dp-h640dp-mdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        withReviewer { reviewer ->
+            reviewer.displayCardAnswer()
+            advanceRobolectricLooper()
+            captureScreen("narrow_large_actual_answers")
+        }
+    }
+
     private fun setFullscreenMode(mode: FullScreenMode) = FullScreenMode.setPreference(targetContext.sharedPrefs(), mode)
 
     private fun withReviewer(block: (Reviewer) -> Unit) {

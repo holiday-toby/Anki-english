@@ -50,10 +50,10 @@
         android:layout_height="match_parent"
         android:paddingHorizontal="@dimen/reviewer_card_margin">
 
-        <LinearLayout
+        <com.ichi2.anki.reviewer.ReviewerAnswerLayout
             android:id="@+id/ease_buttons"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:visibility="gone"
             android:focusable="false"
             android:orientation="horizontal">
@@ -66,6 +66,8 @@
                 android:layout_width="0dip"
                 android:layout_height="72dp"
                 android:minHeight="48dp"
+                android:paddingHorizontal="4dp"
+                android:paddingVertical="8dp"
                 android:layout_marginHorizontal="3dp"
                 android:layout_marginVertical="4dp"
                 android:layout_weight="1"
@@ -93,6 +95,8 @@
                 android:layout_width="0dip"
                 android:layout_height="72dp"
                 android:minHeight="48dp"
+                android:paddingHorizontal="4dp"
+                android:paddingVertical="8dp"
                 android:layout_marginHorizontal="3dp"
                 android:layout_marginVertical="4dp"
                 android:layout_weight="1"
@@ -120,6 +124,8 @@
                 android:layout_width="0dip"
                 android:layout_height="72dp"
                 android:minHeight="48dp"
+                android:paddingHorizontal="4dp"
+                android:paddingVertical="8dp"
                 android:layout_marginHorizontal="3dp"
                 android:layout_marginVertical="4dp"
                 android:layout_weight="1"
@@ -146,6 +152,8 @@
                 android:layout_width="0dip"
                 android:layout_height="72dp"
                 android:minHeight="48dp"
+                android:paddingHorizontal="4dp"
+                android:paddingVertical="8dp"
                 android:layout_marginHorizontal="3dp"
                 android:layout_marginVertical="4dp"
                 android:layout_weight="1"
@@ -163,7 +171,7 @@
                     style="@style/ReviewerRatingInterval"
                     tools:text="4 d" />
             </LinearLayout>
-        </LinearLayout>
+        </com.ichi2.anki.reviewer.ReviewerAnswerLayout>
 
         <FrameLayout
             android:id="@+id/flashcard_layout_flip"

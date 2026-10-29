@@ -23,6 +23,8 @@ import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Edge-to-edge inset handling for the legacy [Reviewer].
@@ -564,6 +566,26 @@ class ReviewerInsetsTest : RobolectricTest() {
                 reviewer.findViewById<View>(R.id.flashcard_layout_ease2).isPressed,
                 equalTo(false),
             )
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `automatic answer reflow delegates bottom band only to the bottom row`() {
+        RuntimeEnvironment.setQualifiers("w320dp-h640dp-mdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        withReviewer { reviewer ->
+            reviewer.dispatchInsets(navBarBottom = 48.dp)
+            reviewer.displayCardAnswer()
+            advanceRobolectricLooper()
+            val good = reviewer.boundsInAnswerArea(R.id.flashcard_layout_ease3)
+            reviewer.answerArea.touch(MotionEvent.ACTION_DOWN, good.exactCenterX(), reviewer.answerArea.height - 1f)
+            advanceRobolectricLooper()
+            assertThat(reviewer.findViewById<View>(R.id.flashcard_layout_ease3).isPressed, equalTo(true))
+            assertThat(reviewer.findViewById<View>(R.id.flashcard_layout_ease1).isPressed, equalTo(false))
+            reviewer.answerArea.touch(MotionEvent.ACTION_UP, good.exactCenterX(), reviewer.answerArea.height - 1f)
+            advanceRobolectricLooper()
+            assertThat(lastAnsweredEase(), equalTo(REVLOG_EASE_GOOD))
         }
     }
 

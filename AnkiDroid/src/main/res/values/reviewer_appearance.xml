@@ -32,10 +32,16 @@
         <item>#FFA8A8</item><item>#F2CD84</item><item>#91D6AE</item><item>#A7C5FF</item>
     </array>
     <style name="ReviewerRatingLabel" parent="FooterButtonEaseText">
+        <item name="android:singleLine">false</item>
+        <item name="android:ellipsize">none</item>
+        <item name="android:gravity">center</item>
         <item name="android:textSize">16sp</item>
         <item name="android:textStyle">bold</item>
     </style>
     <style name="ReviewerRatingInterval" parent="FooterButtonNextTime">
+        <item name="android:singleLine">false</item>
+        <item name="android:ellipsize">none</item>
+        <item name="android:gravity">center</item>
         <item name="android:textSize">14sp</item>
     </style>
 </resources>

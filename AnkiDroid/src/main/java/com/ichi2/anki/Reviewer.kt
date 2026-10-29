@@ -127,6 +127,7 @@ import com.ichi2.anki.reviewer.CardMarker
 import com.ichi2.anki.reviewer.CardSide
 import com.ichi2.anki.reviewer.FullScreenMode
 import com.ichi2.anki.reviewer.FullScreenMode.Companion.isFullScreenReview
+import com.ichi2.anki.reviewer.ReviewerAnswerLayout
 import com.ichi2.anki.reviewer.ReviewerAppearance
 import com.ichi2.anki.reviewer.ReviewerBinding
 import com.ichi2.anki.reviewer.ReviewerCardPalette
@@ -1793,6 +1794,16 @@ open class Reviewer :
             control.layoutParams.height = maxOf(control.layoutParams.height, control.minimumHeight)
         }
         super.initLayout()
+        findViewById<ReviewerAnswerLayout>(R.id.ease_buttons).preserveConfiguredRows =
+            sharedPrefs().getBoolean("showLargeAnswerButtons", false)
+        // Keep the scaled height as a minimum; wrapping labels and actual intervals determine
+        // the measured row height. MATCH_PARENT makes controls in each row equally tall.
+        for (id in answerControlIds.take(4)) {
+            findViewById<View>(id).apply {
+                minimumHeight = maxOf(minimumHeight, layoutParams.height)
+                layoutParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+            }
+        }
         decorateAnswerControls()
         if (!showRemainingCardCount) {
             textBarNew.visibility = View.GONE
