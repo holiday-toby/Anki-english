@@ -89,9 +89,7 @@ internal class UnitStudyService private constructor(
                     fail(UnitStudyFailure.EMPTY)
                 }
                 result = (matching ?: preferred(candidates))?.filteredDeckId ?: run {
-                    val base = "单元学习 · ${source.name.replace("::", " › ")}"
-                    var name = base
-                    while (decks.idForName(name) != null) name = "$base · ${UUID.randomUUID().toString().take(8)}"
+                    val name = sessionName(source, unitNumber)
                     val deck =
                         decks
                             .newDeck()
@@ -121,11 +119,10 @@ internal class UnitStudyService private constructor(
                             .build()
                     decks.addDeck(deck.build()).also { changes.mergeFrom(it.changes) }.id
                 }
-                val managed = backend.getDeck(result)
                 val update =
                     filteredDeckForUpdate {
                         id = result
-                        name = managed.name
+                        name = sessionName(source, unitNumber, result)
                         this.config = config
                         allowEmpty = false
                     }
@@ -177,6 +174,19 @@ internal class UnitStudyService private constructor(
             }
             changes.build()
         }
+    }
+
+    private fun Collection.sessionName(
+        source: Deck,
+        unitNumber: Int,
+        managedId: DeckId = 0,
+    ): String {
+        val base = "单元学习 · Unit $unitNumber · ${source.name.replace("::", " › ")}"
+        var name = base
+        while (decks.idForName(name)?.let { it != managedId } == true) {
+            name = "$base · ${UUID.randomUUID().toString().take(8)}"
+        }
+        return name
     }
 
     private fun Collection.existing(id: DeckId): Deck {

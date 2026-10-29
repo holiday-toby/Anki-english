@@ -81,6 +81,7 @@ class UnitStudyServiceTest : RobolectricTest() {
             val other = tagged(source, "Unit::2")
             val service = UnitStudyService()
             val session = service.start(source, 1)
+            assertEquals("单元学习 · Unit 1 · Source", col.decks.name(session))
             val marker =
                 col.backend
                     .getDeck(session)
@@ -88,6 +89,7 @@ class UnitStudyServiceTest : RobolectricTest() {
             assertEquals(listOf(due, new1, new2), col.db.queryLongList("select id from cards where did=? order by due", session))
             assertEquals(source, col.getCard(new1).oDid)
             assertEquals(session, service.start(source, 2))
+            assertEquals("单元学习 · Unit 2 · Source", col.decks.name(session))
             assertEquals(
                 marker,
                 col.backend
@@ -109,9 +111,11 @@ class UnitStudyServiceTest : RobolectricTest() {
             val session = service.start(source, 1)
             val before = snapshot()
             val deck = col.backend.getDeck(session)
+            assertEquals("单元学习 · Unit 1 · Source", deck.name)
             failure(UnitStudyFailure.EMPTY) { service.start(source, 2) }
             assertEquals(before, snapshot())
             assertEquals(deck, col.backend.getDeck(session))
+            assertEquals("单元学习 · Unit 1 · Source", col.decks.name(session))
             assertEquals(session, col.decks.selected())
         }
 
@@ -126,11 +130,13 @@ class UnitStudyServiceTest : RobolectricTest() {
             val card = assertNotNull(col.sched.card)
             assertEquals(id, card.id)
             col.sched.answerCard(card, Rating.GOOD)
+            col.decks.rename(session, "My resumed session")
             val afterAnswer = snapshot()
             assertEquals(1, col.db.queryScalar("select count(*) from revlog where cid=?", id))
             assertEquals(session, service.resume(source))
             assertEquals(session, service.start(source, 1))
             assertEquals(afterAnswer, snapshot())
+            assertEquals("My resumed session", col.decks.name(session))
             service.finish(source)
             assertEquals(source, col.getCard(id).did)
             assertEquals(0, col.getCard(id).oDid)
@@ -210,16 +216,28 @@ class UnitStudyServiceTest : RobolectricTest() {
     @Test
     fun `recover empty marked creation and never claim colliding foreign name`() =
         runTest {
-            val source = addDeck("Source")
+            val source = addDeck("Source::Child")
             val id = tagged(source, "Unit::1")
-            val collision = addDynamicDeck("单元学习 · Source")
+            tagged(source, "Unit::2")
+            val firstName = "单元学习 · Unit 1 · Source › Child"
+            val secondName = "单元学习 · Unit 2 · Source › Child"
+            val collision = addDynamicDeck(firstName)
+            val secondCollision = addDynamicDeck(secondName)
+            val foreignBefore = listOf(collision, secondCollision).map { col.backend.getDeck(it) }
             val service = UnitStudyService()
             val session = service.start(source, 1)
             assertTrue(collision != session)
+            assertTrue(col.decks.name(session).startsWith("$firstName · "))
+            assertTrue("::" !in col.decks.name(session))
             col.sched.emptyFilteredDeck(session)
             assertEquals(session, UnitStudyService().start(source, 1))
             assertEquals(session, col.getCard(id).did)
+            assertEquals(session, service.start(source, 2))
+            assertTrue(col.decks.name(session).startsWith("$secondName · "))
+            assertTrue("::" !in col.decks.name(session))
+            assertEquals(foreignBefore, listOf(collision, secondCollision).map { col.backend.getDeck(it) })
             assertEquals(0, col.findCards("did:$collision").size)
+            assertEquals(0, col.findCards("did:$secondCollision").size)
         }
 
     @Test
