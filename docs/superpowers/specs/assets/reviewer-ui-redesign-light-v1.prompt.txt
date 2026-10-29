@@ -1,0 +1,30 @@
+Generation mode: built-in image_gen imagegen; ui-mockup; preview image.
+Reference: user-supplied screenshot codex-clipboard-be682217-7c18-4ff5-8ba8-95a207830877.png.
+
+Use case: ui-mockup.
+Create ONE high-fidelity redesign of the Android vocabulary flashcard review screen shown in the input screenshot. Input image is a content/function reference, not a style to preserve. This deliverable is a visual design preview only.
+Format: full-screen flat 2D Android interface, very tall portrait 1080x2400 aspect ratio (9:20). No device bezel, no perspective, no background outside the screen, no design board, no annotations, no watermark. Render crisp, beautifully spaced, production-feasible native UI.
+
+Direction: calm and spacious light reading UI for Chinese junior-high English study. Soft very light cool gray page background (#F5F7FB), white reading card, navy ink (#17243D), restrained blue accent (#2F68E8). Very subtle borders and shadow, 24dp outer screen padding, 24dp rounded reading card, rounded lightweight controls. Roboto/Inter Latin with Noto Sans SC Chinese. No illustrations, no decorative gradients, no extra functionality.
+
+Layout:
+- Small Android status bar with black time 17:11 and cellular/battery icons, 75% battery, page-colored background.
+- Compact 56dp toolbar below it. Left hamburger icon; title “单词复习”; right undo icon (muted), outlined flag, vertical more icon. Remove the large saturated cyan region from the original. Keep these real actions recognizable and at least 44dp touch target.
+- Below toolbar show deck title “上海初中英语词汇” in small muted text, then one balanced row of three understated chips reading exactly “新词 20”, “学习 7”, “复习 0”. These are remaining scheduler counts, NOT completed progress, so do not add completion progress bars or percentages.
+- One generous white reading card centrally placed between header and rating area. It should take up roughly 56% of available screen height, max out at comfortable width, with comfortable equal lateral margins, and feel balanced instead of all content crowded at the very top. Avoid a huge empty area underneath the meaning. The card content is vertically composed into two readable sections.
+  At top of the card, a small light blue pill “Unit 1”.
+  In upper-middle, English word “programme” in confident dark navy type, about 38sp semibold, NOT oversized. English letters spelled p-r-o-g-r-a-m-m-e.
+  Below it IPA exactly “/pɹˈəʊɡɹæm/” in 21sp muted gray, visibly smaller than the word.
+  Below IPA a nicely designed rounded light blue audio button with a blue speaker icon and text exactly “英音 · 朗读”, about 44dp high.
+  A short subtle inset divider with generous vertical space separates the answer.
+  Lower section has tiny muted eyebrow “中文释义” followed by the Chinese meaning “节目” in about 30sp medium dark text. Unit is only at the top, do not repeat it under the meaning.
+  This is the answer-visible state; do NOT add a show-answer button or unrelated word examples.
+- At bottom, a calm rating dock with caption “根据记忆情况选择” above four distinct evenly spaced rounded rectangular touch buttons in one row. Each button about 72dp tall, with 8dp gap. Use soft tinted fills with clearly readable darker text and thin matching borders rather than full-bleed saturated color blocks. Button labels first, intervals underneath:
+  pale rose: “重来” / “<1 分”
+  pale warm amber: “困难” / “<10 分”
+  pale green: “良好” / “1 天”
+  pale blue: “简单” / “5 天”
+  Maintain equal visual weight for all four choices. Keep meaningful separation and bottom safe-area padding.
+- Android gesture navigation indicator at very bottom with light neutral background.
+
+Constraints: retain the original vocabulary word, IPA, meaning, Unit, static audio control, all four answer ratings and intervals, menu/undo/flag/more. Do not invent tabs, achievements, daily streaks, translation actions, numerical progress, new examples, or additional metrics. Exact Chinese text must be legible. The final image should feel significantly more breathable and intentional than the screenshot, yet realistic for an Android app.
