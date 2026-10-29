@@ -165,8 +165,11 @@ internal class UnitStudyService private constructor(
         }
     }
 
-    suspend fun prepareNormalStudy(deckId: DeckId) {
-        undoableOp {
+    suspend fun prepareNormalStudy(
+        deckId: DeckId,
+        handler: Any? = null,
+    ) {
+        undoableOp(handler) {
             checkCollection()
             val deck = existing(deckId)
             val changes = OpChanges.newBuilder()

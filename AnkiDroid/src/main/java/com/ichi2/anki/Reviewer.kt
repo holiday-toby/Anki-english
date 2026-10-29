@@ -835,7 +835,7 @@ open class Reviewer :
         val requestedDeck = col.decks.selected()
         val requestedToken = UnitStudyCollectionIdentity.tokenFor(col)
         launchCatchingTask(getString(R.string.unit_study_invalid)) {
-            val target = prepareNormalUnitStudy(requestedDeck, col, requestedToken)
+            val target = prepareNormalUnitStudy(requestedDeck, col, requestedToken, handler = this@Reviewer)
             DefaultDeckTemplateUpdater(this@Reviewer).updateIfEligible()
             withCol {
                 target.requireCollection(this)

@@ -25,6 +25,7 @@ internal suspend fun prepareNormalUnitStudy(
     deckId: DeckId,
     expectedCollection: Collection? = null,
     expectedToken: String? = null,
+    handler: Any? = null,
 ): UnitStudyResult {
     val service = UnitStudyService.forCurrentCollection()
     val token =
@@ -34,7 +35,7 @@ internal suspend fun prepareNormalUnitStudy(
             if (expectedToken != null && token != expectedToken) throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
             token
         }
-    service.prepareNormalStudy(deckId)
+    service.prepareNormalStudy(deckId, handler)
     return withCol {
         if (UnitStudyCollectionIdentity.tokenFor(this) != token ||
             !decks.have(deckId)

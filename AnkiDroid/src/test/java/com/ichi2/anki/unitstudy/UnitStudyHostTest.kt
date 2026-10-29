@@ -6,10 +6,13 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.view.View
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import anki.collection.OpChanges
 import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.DeckPicker.DeckSelectionType
+import com.ichi2.anki.DefaultDeckTemplateUpdater
 import com.ichi2.anki.R
 import com.ichi2.anki.Reviewer
 import com.ichi2.anki.ReviewerTest
@@ -17,7 +20,9 @@ import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.StudyOptionsFragment
 import com.ichi2.anki.StudyOptionsFragment.Companion.registerStudyOptionsStudyHandler
 import com.ichi2.anki.deckPicker
+import com.ichi2.anki.ioDispatcher
 import com.ichi2.anki.libanki.DB
+import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.testutils.launchFragmentInContainer
 import com.ichi2.testutils.withFragment
 import kotlinx.coroutines.CoroutineScope
@@ -29,6 +34,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.setMain
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -139,20 +145,80 @@ class UnitStudyHostTest : RobolectricTest() {
         }
 
     @Test
-    fun `reviewer shortcut restores source before first queue load`() =
+    fun `resumed reviewer shortcut initializes before its only first card render`() =
         runTest {
-            val source = source()
+            val presentation =
+                targetContext.assets
+                    .open(DefaultDeckTemplateUpdater.ASSET_NAME)
+                    .bufferedReader()
+                    .use { JSONObject(it.readText()) }
+            val source = addDeck("Vocabulary")
+            withCol {
+                val legacy = presentation.getJSONObject("legacy")
+                val model = notetypes.new("Legacy vocabulary")
+                listOf("English", "IPA", "Chinese", "Unit", "Audio").forEach {
+                    notetypes.addField(model, notetypes.newField(it))
+                }
+                val template = notetypes.newTemplate("Vocabulary")
+                template.qfmt = legacy.getString("qfmt")
+                template.afmt = legacy.getString("afmt")
+                notetypes.addTemplate(model, template)
+                model.css = legacy.getString("css")
+                model.id = DefaultDeckTemplateUpdater.MODEL_ID
+                notetypes.save(model)
+                val note = newNote(model)
+                note.setItem("English", "first question")
+                note.tags.add("Unit::2")
+                addNote(note, source)
+                config.set("timeLim", 600)
+            }
             val filtered = UnitStudyService().start(source, 2)
-            val reviewer =
-                startActivityNormallyOpenCollectionWithIntent(
-                    Reviewer::class.java,
-                    Intent(Intent.ACTION_VIEW).putExtra(Reviewer.EXTRA_DECK_ID, source),
+            val observer =
+                object : ChangeManager.Subscriber {
+                    var queueChanges = 0
+
+                    override fun opExecuted(
+                        changes: OpChanges,
+                        handler: Any?,
+                    ) {
+                        if (changes.studyQueues && changes.card) queueChanges++
+                    }
+                }
+            ChangeManager.subscribe(observer)
+            // Queue startup coroutines while the synchronous Activity lifecycle reaches RESUMED.
+            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+            val previousIoDispatcher = ioDispatcher
+            ioDispatcher = StandardTestDispatcher(testScheduler)
+            try {
+                val reviewer =
+                    startActivityNormallyOpenCollectionWithIntent(
+                        StartupRecordingReviewer::class.java,
+                        Intent(Intent.ACTION_VIEW).putExtra(Reviewer.EXTRA_DECK_ID, source),
+                    )
+                assertEquals(Lifecycle.State.RESUMED, reviewer.lifecycle.currentState)
+                assertTrue(reviewer.initialLoads.isEmpty(), "collection work must remain held until RESUMED")
+                advanceRobolectricLooperUntil {
+                    advanceUntilIdle()
+                    reviewer.questionCards.isNotEmpty()
+                }
+                withCol { Unit }
+                advanceUntilIdle()
+                advanceRobolectricLooper()
+                assertEquals(
+                    listOf(InitialLoad(presentation.getString("qfmt"), true, Lifecycle.State.RESUMED)),
+                    reviewer.initialLoads,
+                    "every first-card load must follow template and timebox initialization",
                 )
-            advanceUntilIdle()
-            advanceRobolectricLooper()
-            assertTrue(col.findCards("did:$filtered").isEmpty())
-            assertEquals(source, col.decks.selected())
-            assertEquals(source, reviewer.currentCard!!.did)
+                assertEquals(listOf(reviewer.currentCard!!.id), reviewer.questionCards, "startup must display the question once")
+                assertTrue(observer.queueChanges > 0, "other subscribers must still receive real cleanup changes")
+                assertTrue(col.findCards("did:$filtered").isEmpty())
+                assertEquals(source, col.decks.selected())
+                assertEquals(source, reviewer.currentCard!!.did)
+            } finally {
+                ioDispatcher = previousIoDispatcher
+                Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+                ChangeManager.unsubscribe(observer)
+            }
         }
 
     @Test
@@ -332,6 +398,35 @@ class UnitStudyHostTest : RobolectricTest() {
             )
             assertTrue(col.findCards("did:$session").isNotEmpty())
         }
+
+    data class InitialLoad(
+        val questionTemplate: String,
+        val timeboxInitialized: Boolean,
+        val lifecycleState: Lifecycle.State,
+    )
+
+    class StartupRecordingReviewer : Reviewer() {
+        val initialLoads = mutableListOf<InitialLoad>()
+        val questionCards = mutableListOf<Long>()
+
+        override suspend fun updateCurrentCard() {
+            initialLoads +=
+                withCol {
+                    InitialLoad(
+                        notetypes.get(DefaultDeckTemplateUpdater.MODEL_ID)!!.templates[0].qfmt,
+                        // With a positive limit, an unstarted timebox reports an immediate expiry.
+                        timeboxReached() == null,
+                        lifecycle.currentState,
+                    )
+                }
+            super.updateCurrentCard()
+        }
+
+        override fun displayCardQuestion() {
+            questionCards += currentCard!!.id
+            super.displayCardQuestion()
+        }
+    }
 
     class ResultHostActivity : FragmentActivity() {
         var deliveries = 0
