@@ -13,6 +13,7 @@ import com.ichi2.anki.observability.undoableOp
 import com.ichi2.anki.study.DeckKind
 import com.ichi2.anki.study.StudyAvailability
 import com.ichi2.anki.study.currentDeckStudyState
+import com.ichi2.anki.unitstudy.UnitStudyCollectionIdentity
 import com.ichi2.anki.unitstudy.UnitStudyException
 import com.ichi2.anki.unitstudy.UnitStudyService
 import com.ichi2.anki.unitstudy.UnitStudyState
@@ -30,6 +31,8 @@ class StudyOptionsViewModel : ViewModel() {
     val state: StudyOptionsState get() = flowOfState.value
     private var displayedCollection = WeakReference<Collection>(null)
     internal val expectedCollection: Collection? get() = displayedCollection.get()
+    internal var expectedCollectionToken: String? = null
+        private set
 
     val flowOfIsFilteredDeck: StateFlow<Boolean>
         field = MutableStateFlow(false)
@@ -60,9 +63,9 @@ class StudyOptionsViewModel : ViewModel() {
         val current =
             withOpenColOrNull {
                 updateStateFromCollection()
-                this to decks.selected()
+                Triple(this, decks.selected(), expectedCollectionToken)
             } ?: return
-        val (collection, deckId) = current
+        val (collection, deckId, token) = current
         val service = UnitStudyService.forCurrentCollection()
         val info =
             try {
@@ -87,7 +90,11 @@ class StudyOptionsViewModel : ViewModel() {
                 null
             }
         withOpenColOrNull {
-            if (this === collection && decks.selected() == deckId && selectedDeckId == deckId) flowOfUnitStudyInfo.value = info
+            if (this === collection && UnitStudyCollectionIdentity.tokenFor(this) == token && decks.selected() == deckId &&
+                selectedDeckId == deckId
+            ) {
+                flowOfUnitStudyInfo.value = info
+            }
         }
     }
 
@@ -113,6 +120,7 @@ class StudyOptionsViewModel : ViewModel() {
      */
     private fun Collection.updateStateFromCollection() {
         displayedCollection = WeakReference(this)
+        expectedCollectionToken = UnitStudyCollectionIdentity.tokenFor(this)
         val deck = decks.current()
         val study = currentDeckStudyState()
         val deckId = study.deckId

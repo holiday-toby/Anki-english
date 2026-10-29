@@ -11,6 +11,7 @@ import anki.decks.filteredDeckForUpdate
 import com.google.protobuf.ByteString
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.libanki.Collection
+import com.ichi2.anki.libanki.DB
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.observability.undoableOp
 import org.json.JSONObject
@@ -20,11 +21,16 @@ import java.util.UUID
 /** Each action validates and mutates the current collection in one serialized collection block. */
 internal class UnitStudyService private constructor(
     private val expectedCollection: WeakReference<Collection>?,
+    private val expectedDatabase: WeakReference<DB>?,
 ) {
-    constructor() : this(null)
+    constructor() : this(null, null)
 
     private fun Collection.checkCollection() {
-        if (expectedCollection != null && expectedCollection.get() !== this) fail(UnitStudyFailure.INVALID_SOURCE)
+        if (expectedCollection != null &&
+            (expectedCollection.get() !== this || dbInternal == null || expectedDatabase?.get() !== dbInternal)
+        ) {
+            fail(UnitStudyFailure.INVALID_SOURCE)
+        }
     }
 
     suspend fun load(deckId: DeckId): UnitStudyState =
@@ -302,7 +308,7 @@ internal class UnitStudyService private constructor(
     private fun fail(reason: UnitStudyFailure): Nothing = throw UnitStudyException(reason)
 
     companion object {
-        suspend fun forCurrentCollection(): UnitStudyService = withCol { UnitStudyService(WeakReference(this)) }
+        suspend fun forCurrentCollection(): UnitStudyService = withCol { UnitStudyService(WeakReference(this), WeakReference(db)) }
 
         private const val MARKER = "ankidroidShanghaiUnitSession"
         private const val OWNER = "shanghai-unit-study"

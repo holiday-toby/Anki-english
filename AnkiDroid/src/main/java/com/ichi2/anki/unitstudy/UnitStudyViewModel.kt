@@ -2,16 +2,15 @@
 package com.ichi2.anki.unitstudy
 
 import android.os.Bundle
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.libanki.Collection
+import com.ichi2.anki.libanki.DB
 import com.ichi2.anki.libanki.DeckId
-import com.ichi2.anki.utils.ext.setFragmentResultListener
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,89 +19,28 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.lang.ref.WeakReference
-import java.util.UUID
-
-internal enum class UnitStudyAction { STUDY, REFRESH }
-
-/** A process-local collection token deliberately becomes invalid after closing/reopening a collection. */
-internal object UnitStudyCollectionIdentity {
-    private var collection = WeakReference<Collection>(null)
-    private var token = ""
-
-    @Synchronized
-    fun tokenFor(current: Collection): String {
-        if (collection.get() !== current) {
-            collection = WeakReference(current)
-            token = UUID.randomUUID().toString()
-        }
-        return token
-    }
-}
-
-internal data class UnitStudyResult(
-    val deckId: DeckId,
-    val action: UnitStudyAction,
-    val collectionToken: String,
-) {
-    fun toBundle() =
-        Bundle().apply {
-            putLong("deck", deckId)
-            putString("action", action.name)
-            putString("collection", collectionToken)
-        }
-
-    fun requireCollection(collection: Collection) {
-        if (UnitStudyCollectionIdentity.tokenFor(collection) != collectionToken || !collection.decks.have(deckId)) {
-            throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
-        }
-    }
-
-    companion object {
-        fun fromBundle(bundle: Bundle) =
-            UnitStudyResult(
-                bundle.getLong("deck"),
-                UnitStudyAction.valueOf(bundle.getString("action")!!),
-                bundle.getString("collection")!!,
-            )
-    }
-}
-
-/** Both hosts validate identity and select the resolved target before their existing synchronous navigation. */
-internal fun FragmentActivity.registerUnitStudyResultHandler(action: (UnitStudyResult) -> Unit) {
-    setFragmentResultListener(UnitStudyDialog.REQUEST_KEY) { _, bundle ->
-        val result = UnitStudyResult.fromBundle(bundle)
-        lifecycleScope.launch {
-            try {
-                withCol {
-                    result.requireCollection(this)
-                    decks.select(result.deckId)
-                }
-                action(result)
-            } catch (_: UnitStudyException) {
-                androidx.appcompat.app.AlertDialog
-                    .Builder(this@registerUnitStudyResultHandler)
-                    .setMessage(com.ichi2.anki.R.string.unit_study_invalid)
-                    .setPositiveButton(android.R.string.ok, null)
-                    .show()
-            }
-        }
-    }
-}
 
 /** Called only at an actual ordinary-study boundary, before the host reads readiness/queues. */
 internal suspend fun prepareNormalUnitStudy(
     deckId: DeckId,
     expectedCollection: Collection? = null,
+    expectedToken: String? = null,
 ): UnitStudyResult {
     val service = UnitStudyService.forCurrentCollection()
-    val collection =
+    val token =
         withCol {
             if (expectedCollection != null && this !== expectedCollection) throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
-            this
+            val token = UnitStudyCollectionIdentity.tokenFor(this)
+            if (expectedToken != null && token != expectedToken) throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
+            token
         }
     service.prepareNormalStudy(deckId)
     return withCol {
-        if (this !== collection || !decks.have(deckId)) throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
+        if (UnitStudyCollectionIdentity.tokenFor(this) != token ||
+            !decks.have(deckId)
+        ) {
+            throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
+        }
         decks.select(deckId)
         UnitStudyResult(deckId, UnitStudyAction.STUDY, UnitStudyCollectionIdentity.tokenFor(this))
     }
@@ -140,27 +78,42 @@ internal class UnitStudyViewModel
         private val resultLock = Mutex()
         private var service: UnitStudyService? = null
         private var collection: WeakReference<Collection>? = null
+        private var database: WeakReference<DB>? = null
+        private var databaseObserver: Job? = null
+        private var invalidated = false
         private var cancelled = false
         private var generation = 0
 
         private suspend fun service(): UnitStudyService =
             serviceLock.withLock {
                 service ?: run {
-                    val current = withCol { this }
-                    serviceFactory().also {
-                        collection = WeakReference(current)
-                        service = it
-                    }
+                    val (current, currentDatabase) = withCol { this to db }
+                    collection = WeakReference(current)
+                    database = WeakReference(currentDatabase)
+                    val databaseFlow = current.flowOfDatabase
+                    databaseObserver =
+                        viewModelScope.launch {
+                            databaseFlow.collect { opened ->
+                                if (opened == null || opened !== database?.get()) invalidate()
+                            }
+                        }
+                    serviceFactory().also { service = it }
                 }
             }
 
         suspend fun load(deckId: DeckId) {
-            if (cancelled || ui.value.busy) return
+            if (cancelled || invalidated || ui.value.busy) return
             val request = ++generation
             mutableUi.value = ui.value.copy(loading = true, error = null, failed = false)
             try {
                 val data = service().load(deckId)
-                withCol { if (collection?.get() !== this) throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE) }
+                withCol {
+                    if (collection?.get() !== this ||
+                        database?.get() !== dbInternal
+                    ) {
+                        throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
+                    }
+                }
                 if (cancelled || request != generation) return
                 saved["source"] = data.sourceDeckId
                 if (selectedUnit == null) saved["selectedUnit"] = data.activeSession?.unitNumber ?: data.units.firstOrNull()?.number ?: 0
@@ -181,7 +134,7 @@ internal class UnitStudyViewModel
         }
 
         fun select(number: Int) {
-            if (cancelled || ui.value.loading || ui.value.busy) return
+            if (cancelled || invalidated || ui.value.loading || ui.value.busy) return
             saved["selectedUnit"] = number
             mutableUi.value = ui.value.copy(selectedUnit = number, error = null)
         }
@@ -215,7 +168,7 @@ internal class UnitStudyViewModel
             action: UnitStudyAction,
             operation: suspend (UnitStudyService, DeckId) -> DeckId,
         ) {
-            if (cancelled || ui.value.loading || ui.value.busy || saved.get<Boolean>("consumed") == true ||
+            if (cancelled || invalidated || ui.value.loading || ui.value.busy || saved.get<Boolean>("consumed") == true ||
                 saved.get<Bundle>("result") != null
             ) {
                 return
@@ -228,44 +181,61 @@ internal class UnitStudyViewModel
                     withContext(NonCancellable) {
                         val deckId = operation(service(), data.sourceDeckId)
                         withCol {
-                            if (collection?.get() !== this || !decks.have(deckId)) throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
-                            if (!cancelled) decks.select(deckId)
+                            if (collection?.get() !== this || database?.get() !== dbInternal ||
+                                !decks.have(deckId)
+                            ) {
+                                throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
+                            }
+                            if (!cancelled && !invalidated) decks.select(deckId)
                             UnitStudyResult(deckId, action, UnitStudyCollectionIdentity.tokenFor(this))
                         }
                     }
-                if (!cancelled) {
+                if (!cancelled && !invalidated) {
                     saved["result"] = result.toBundle()
                     mutableUi.value = ui.value.copy(busy = false, resultReady = true)
                 }
             } catch (error: UnitStudyException) {
-                if (!cancelled) mutableUi.value = ui.value.copy(busy = false, error = error.reason)
+                if (!cancelled && !invalidated) mutableUi.value = ui.value.copy(busy = false, error = error.reason)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
-                if (!cancelled) mutableUi.value = ui.value.copy(busy = false, failed = true)
+                if (!cancelled && !invalidated) mutableUi.value = ui.value.copy(busy = false, failed = true)
             }
         }
 
         suspend fun takeResult(): UnitStudyResult? =
             resultLock.withLock {
-                if (cancelled || saved.get<Boolean>("consumed") == true) return@withLock null
+                if (cancelled || invalidated || saved.get<Boolean>("consumed") == true) return@withLock null
                 val bundle = saved.get<Bundle>("result") ?: return@withLock null
                 val result = UnitStudyResult.fromBundle(bundle)
                 try {
-                    withCol { result.requireCollection(this) }
-                } catch (error: UnitStudyException) {
-                    saved.remove<Bundle>("result")
-                    mutableUi.value = ui.value.copy(resultReady = false, error = error.reason)
+                    val validated =
+                        withCol {
+                            result.requireCollection(this)
+                            this
+                        }
+                    result.requireDatabase(validated)
+                } catch (_: UnitStudyException) {
+                    invalidate()
                     return@withLock null
                 }
-                if (cancelled) return@withLock null
+                if (cancelled || invalidated) return@withLock null
                 saved["consumed"] = true
                 saved.remove<Bundle>("result")
                 mutableUi.value = ui.value.copy(resultReady = false)
                 result
             }
 
+        private fun invalidate() {
+            if (invalidated || cancelled) return
+            invalidated = true
+            generation++
+            saved.remove<Bundle>("result")
+            mutableUi.value = UnitStudyUi(loading = false, error = UnitStudyFailure.INVALID_SOURCE, selectedUnit = selectedUnit)
+        }
+
         fun cancel() {
+            databaseObserver?.cancel()
             cancelled = true
             generation++
         }

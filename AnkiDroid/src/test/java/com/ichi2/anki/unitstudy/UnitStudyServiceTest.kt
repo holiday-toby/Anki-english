@@ -10,6 +10,7 @@ import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.libanki.CardType
+import com.ichi2.anki.libanki.DB
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.libanki.QueueType
 import kotlinx.coroutines.CancellationException
@@ -23,7 +24,9 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -288,6 +291,49 @@ class UnitStudyServiceTest : RobolectricTest() {
             failure(UnitStudyFailure.INVALID_SOURCE) { service.start(replacement, 1) }
             failure(UnitStudyFailure.INVALID_SOURCE) { service.prepareNormalStudy(replacement) }
             assertEquals("Replacement", UnitStudyService().load(replacement).sourceDeckName)
+        }
+
+    @Test
+    fun `bound service rejects a new DB session on the same collection`() =
+        runTest {
+            val source = addDeck("Source")
+            val card = tagged(source, "Unit::1")
+            val collection = col
+            val oldDatabase = col.db
+            val service = UnitStudyService.forCurrentCollection()
+            withCol {
+                closeForFullSync()
+                dbInternal = DB(oldDatabase.database)
+            }
+            assertSame(collection, withCol { this })
+            assertNotSame(oldDatabase, col.db)
+            assertTrue(col.decks.have(source))
+            assertEquals(source, col.getCard(card).did)
+            failure(UnitStudyFailure.INVALID_SOURCE) { service.load(source) }
+            failure(UnitStudyFailure.INVALID_SOURCE) { service.start(source, 1) }
+            failure(UnitStudyFailure.INVALID_SOURCE) { service.prepareNormalStudy(source) }
+            assertEquals(
+                1,
+                UnitStudyService()
+                    .load(source)
+                    .units
+                    .single()
+                    .totalCards,
+            )
+        }
+
+    @Test
+    fun `database lifecycle flow exposes close and replacement without collection operations`() =
+        runTest {
+            val oldDatabase = col.db
+            assertSame(oldDatabase, col.flowOfDatabase.value)
+            withCol {
+                closeForFullSync()
+                assertNull(flowOfDatabase.value)
+                dbInternal = DB(oldDatabase.database)
+                assertNotSame(oldDatabase, flowOfDatabase.value)
+                assertSame(dbInternal, flowOfDatabase.value)
+            }
         }
 
     @Test

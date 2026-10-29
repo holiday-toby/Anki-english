@@ -196,6 +196,7 @@ import com.ichi2.anki.ui.animations.fadeOut
 import com.ichi2.anki.ui.internationalization.sentenceCase
 import com.ichi2.anki.ui.windows.permissions.PermissionsActivity
 import com.ichi2.anki.unitstudy.UnitStudyAction
+import com.ichi2.anki.unitstudy.UnitStudyCollectionIdentity
 import com.ichi2.anki.unitstudy.UnitStudyDialog
 import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
 import com.ichi2.anki.unitstudy.registerUnitStudyResultHandler
@@ -2379,16 +2380,15 @@ open class DeckPicker :
             updateDeckList()
         }
 
-        val exists =
+        val selectedToken =
             withCol {
                 if (!decks.have(did)) {
-                    false
+                    null
                 } else {
                     decks.select(did)
-                    true
+                    UnitStudyCollectionIdentity.tokenFor(this)
                 }
-            }
-        if (!exists) return
+            } ?: return
         deckListAdapter.updateSelectedDeck(did)
         // Also forget the last deck used by the Browser
         CardBrowser.clearLastDeckId()
@@ -2403,7 +2403,7 @@ open class DeckPicker :
             tryShowStudyOptionsPanel()
             return
         }
-        val target = prepareNormalUnitStudy(did)
+        val target = prepareNormalUnitStudy(did, expectedToken = selectedToken)
         // Read availability only after managed borrowed cards have returned.
         val deck =
             withCol {
@@ -2415,7 +2415,11 @@ open class DeckPicker :
             return
         }
 
-        val isEmpty = withCol { decks.cardCount(did, includeSubdecks = true) == 0 }
+        val isEmpty =
+            withCol {
+                target.requireCollection(this)
+                decks.cardCount(did, includeSubdecks = true) == 0
+            }
         if (deck?.filtered != true && isEmpty) {
             showEmptyDeckSnackbar()
             updateUi()

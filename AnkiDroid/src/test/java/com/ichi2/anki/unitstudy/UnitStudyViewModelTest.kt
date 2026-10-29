@@ -6,10 +6,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ichi2.anki.CollectionManager
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.RobolectricTest
+import com.ichi2.anki.libanki.DB
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -208,6 +210,39 @@ class UnitStudyViewModelTest : RobolectricTest() {
             assertEquals(UnitStudyAction.REFRESH, result.action)
             assertEquals(source, result.deckId)
             assertTrue(col.findCards("did:$session").isEmpty())
+        }
+
+    @Test
+    fun `bound picker invalidates immediately when its DB session closes without a refresh`() =
+        runTest {
+            val model = UnitStudyViewModel(SavedStateHandle())
+            model.load(source())
+            assertNotNull(model.ui.value.data)
+            model.start()
+            assertTrue(model.ui.value.resultReady)
+            val oldDatabase = col.db
+            withCol {
+                closeForFullSync()
+                dbInternal = DB(oldDatabase.database)
+            }
+            advanceUntilIdle()
+            assertNull(model.ui.value.data)
+            assertFalse(model.ui.value.resultReady)
+            assertEquals(UnitStudyFailure.INVALID_SOURCE, model.ui.value.error)
+            assertNull(model.takeResult())
+        }
+
+    @Test
+    fun `bound picker observes manager close without reopening the collection`() =
+        runTest {
+            val model = UnitStudyViewModel(SavedStateHandle())
+            model.load(source())
+            val collection = col
+            CollectionManager.closeCollectionBlocking()
+            advanceUntilIdle()
+            assertTrue(collection.dbClosed)
+            assertNull(model.ui.value.data)
+            assertEquals(UnitStudyFailure.INVALID_SOURCE, model.ui.value.error)
         }
 
     private fun source(): Long {

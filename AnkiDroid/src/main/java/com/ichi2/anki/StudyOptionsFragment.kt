@@ -54,6 +54,7 @@ import com.ichi2.anki.ui.internationalization.sentenceCase
 import com.ichi2.anki.unitstudy.UnitStudyDialog
 import com.ichi2.anki.unitstudy.UnitStudyResult
 import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
+import com.ichi2.anki.unitstudy.registerUnitStudyResultHandler
 import com.ichi2.anki.utils.doOnApplyWindowInsets
 import com.ichi2.anki.utils.ext.launchCollectionInViewLifecycleScope
 import com.ichi2.anki.utils.ext.setFragmentResultListener
@@ -106,10 +107,11 @@ class StudyOptionsFragment :
                 Timber.i("StudyOptionsFragment:: start study button pressed")
                 val did = viewModel.selectedDeckId
                 val collection = viewModel.expectedCollection ?: return@OnClickListener
+                val token = viewModel.expectedCollectionToken ?: return@OnClickListener
                 buttonStart.isEnabled = false
                 launchCatchingViewTask(getString(R.string.unit_study_invalid)) {
                     try {
-                        val target = prepareNormalUnitStudy(did, collection)
+                        val target = prepareNormalUnitStudy(did, collection, token)
                         viewModel.refreshData()
                         withCol { target.requireCollection(this) }
                         if (viewModel.selectedDeckId != did) return@launchCatchingViewTask
@@ -568,17 +570,7 @@ class StudyOptionsFragment :
         }
 
         internal fun FragmentActivity.registerStudyOptionsStudyHandler(action: (UnitStudyResult) -> Unit) {
-            setFragmentResultListener(REQUEST_STUDY_OPTIONS_STUDY) { _, bundle ->
-                Timber.i("Received fragment result from study options fragment to start studying")
-                val result = UnitStudyResult.fromBundle(bundle)
-                launchCatchingTask(getString(R.string.unit_study_invalid)) {
-                    withCol {
-                        result.requireCollection(this)
-                        decks.select(result.deckId)
-                    }
-                    action(result)
-                }
-            }
+            registerUnitStudyResultHandler(REQUEST_STUDY_OPTIONS_STUDY, action)
         }
 
         fun FragmentActivity.registerStudyOptionsAddEditReminderHandler(action: (did: DeckId) -> Unit) {

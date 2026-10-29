@@ -77,6 +77,9 @@ import com.ichi2.anki.libanki.sched.Scheduler
 import com.ichi2.anki.libanki.utils.LibAnkiAlias
 import com.ichi2.anki.libanki.utils.NotInPyLib
 import com.ichi2.anki.libanki.utils.capitalizePy
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import net.ankiweb.rsdroid.Backend
 import net.ankiweb.rsdroid.BackendException
 import net.ankiweb.rsdroid.BackendException.BackendDbException
@@ -167,7 +170,16 @@ class Collection(
     val db: DB
         get() = dbInternal!!
 
+    private val mutableDatabase = MutableStateFlow<DB?>(null)
+
+    /** The current open database session; closing or replacing it invalidates collection-bound UI. */
+    val flowOfDatabase: StateFlow<DB?> = mutableDatabase.asStateFlow()
+
     var dbInternal: DB? = null
+        set(value) {
+            field = value
+            mutableDatabase.value = value
+        }
 
     /**
      * Getters/Setters ********************************************************** *************************************
