@@ -49,7 +49,7 @@
 - Asset JSON defines version 2, model ID 1761494401, current `qfmt`, `afmt`, `css`, and exact legacy `qfmt`, `afmt`, `css` as `legacy`. The generator reads the asset relative to its repository path; the updater reads the same bundled asset via `Context.assets`.
 - Template classes include `shanghai-card`, `shanghai-unit`, `shanghai-word`, `shanghai-ipa`, `shanghai-audio`, `shanghai-answer`. CSS comment marker: `/* shanghai-vocabulary-template:v2 */`. The HTML body is transparent so the native card surface is visible; retain a readable standalone light/dark appearance.
 
-- [ ] **Step 1: Add meaningful template and updater regression coverage.**
+- [x] **Step 1: Add meaningful template and updater regression coverage.**
 
 Python package tests should extract model HTML/CSS and assert semantic wrappers, Unit on front, answer-only Chinese, a transparent surface, dark/long-content rules, one template and the exact fields. Keep existing tests that open SQLite/media map and verify cardinality.
 
@@ -68,11 +68,11 @@ fun `known legacy presentation updates without changing learning data`() = runTe
 
 Implement `snapshotLearningData()` in the test fixture using stable ordered snapshots of notes/cards/revlog and media fields, excluding note type presentation metadata that intentionally changes. Seed a real scheduled/reviewed fixture card so unchanged scheduling and revlog are actually exercised.
 
-- [ ] **Step 2: Run focused regressions and inspect the intended failures.**
+- [x] **Step 2: Run focused regressions and inspect the intended failures.**
 
 Run Python with `/private/tmp/anki-starter-deck-venv/bin/python -m unittest discover -s tools/starter-deck -p 'test_*.py' -v`. Run Gradle `:AnkiDroid:testFullDebugUnitTest --tests com.ichi2.anki.DefaultDeckTemplateUpdaterTest` against available implementation. Distinguish dependency/compilation errors from behavior failures.
 
-- [ ] **Step 3: Implement shared presentation and exact guarded backend update.**
+- [x] **Step 3: Implement shared presentation and exact guarded backend update.**
 
 Use semantic HTML rather than raw `<br>` layout. Present Unit, English, smaller IPA and one native replay control with “英音 · 朗读”; keep Chinese/its label in the answer only. Use responsive typography, wrapping and a compact short-height layout. Avoid a second nested card surface. Style the generated replay anchor itself so its visible label is clickable. Keep sound references unchanged.
 
@@ -90,13 +90,13 @@ Fingerprint eligibility and the write must happen in one serialized collection o
 
 Invoke updater after any starter import and before `finishStartup()` on the successful DeckPicker path, preserving lifecycle deferral. Also invoke before the legacy Reviewer's first card render to cover direct shortcuts. Repeated calls are no-ops. Do not route through `DefaultDeckInstaller` eligibility and do not clear undo history.
 
-- [ ] **Step 4: Regenerate package from existing audio and audit it.**
+- [x] **Step 4: Regenerate package from existing audio and audit it.**
 
 Save the previous package outside tracked source before replacing it. Extract media entries using its media JSON mapping into a temporary directory with original WAV names; load the unchanged TSV/IPA inputs and call `write_package` using those WAVs. Do not rerender voice or download anything.
 
 Audit old/new packages: exact same 840 stable GUIDs, 840 notes/cards, required fields/tags/sound references, one current template, and identical SHA-256 for every mapped WAV. Run the Python suite and focused updater, installer and startup tests.
 
-- [ ] **Step 5: Commit this task and write its report.**
+- [x] **Step 5: Commit this task and write its report.**
 
 Report paths, exact validation commands/results, old/new package audit, hook behavior and any concern. Commit with `feat: refresh built-in vocabulary templates safely`.
 
@@ -136,7 +136,7 @@ class ReviewerCardPalette(initial: ReviewerPaletteState = ReviewerPaletteState()
 }
 ```
 
-- [ ] **Step 1: Cover palette and native invariants before implementing appearance.**
+- [x] **Step 1: Cover palette and native invariants before implementing appearance.**
 
 Test first card index 0, six-card wrap, same card on front/back/re-render unchanged, a later different card advancing, Undo to a different ID advancing and restored state preserving the current index. Invalid restored indices normalize to 0 for a non-null card; a null card restores the unstarted state. These are state-transition tests, not copies of implementation math.
 
@@ -154,7 +154,7 @@ fun `same card retains its surface and next cards cycle`() {
 
 Preserve real button event binding and inset behavior with existing `ReviewerInsetsTest`/`AnswerButtonsTest`. Add assertions that decorated buttons retain correct rating IDs/click behavior, spacing doesn't cover system bars and flip keeps the selected surface. Cover night/E-Ink rendering through theme resources and actual runtime style application rather than testing constants only.
 
-- [ ] **Step 2: Implement local native surfaces and palette ownership.**
+- [x] **Step 2: Implement local native surfaces and palette ownership.**
 
 Use approved palette values verbatim in theme-specific resources. Call palette advancement only when a different current card is presented, never in page-finished/audio callbacks. Restore ID/index before initial display. Do not change note/card data to store colors.
 
@@ -164,11 +164,11 @@ Apply outer card margins, rounded clipping and subtle boundaries without breakin
 
 Replace full-bleed answer blocks with four spaced rounded, softly tinted controls, score name above the real interval. Keep default order and existing two-row/scaling/hide behavior. Ensure runtime `EaseButton.setup()`/`setColor()` does not discard the rounded styling. The show-answer control becomes one clear blue button. All touch targets are at least 48dp; margin changes must preserve edge touch delegation.
 
-- [ ] **Step 3: Run focused validation and inspect actual layout.**
+- [x] **Step 3: Run focused validation and inspect actual layout.**
 
 Run `./gradlew :AnkiDroid:testFullDebugUnitTest --tests com.ichi2.anki.reviewer.ReviewerCardPaletteTest --tests com.ichi2.anki.reviewer.AnswerButtonsTest --tests com.ichi2.anki.ReviewerInsetsTest --tests com.ichi2.anki.ReviewerTest --tests com.ichi2.anki.DefaultDeckTemplateUpdaterTest`. Resolve failures caused by this change, and report unrelated failures with evidence. Run scoped ktlint for changed Kotlin files and `git diff --check`.
 
-- [ ] **Step 4: Commit this task and write its report.**
+- [x] **Step 4: Commit this task and write its report.**
 
 Report behavior, state restoration, theme/inset compatibility, exact commands/results and remaining visual checks. Commit with `feat: redesign reviewer with calm cycling card surfaces`.
 
@@ -176,20 +176,20 @@ Report behavior, state restoration, theme/inset compatibility, exact commands/re
 
 **Files:** Validation artifacts belong to this plan's ignored SDD workspace or `/private/tmp`; no speculative production changes.
 
-- [ ] **Step 1: Check final test evidence and build Full Debug.**
+- [x] **Step 1: Check final test evidence and build Full Debug.**
 
 Run the Python suite and the relevant final Android suites if the final sources changed after their recorded run. Build `./gradlew :AnkiDroid:assembleFullDebug`. Verify the selected ABI APK contains exactly one current APKG and the shared template asset. Record exact commit, commands and outcomes.
 
-- [ ] **Step 2: Check device and preserve existing data during upgrade.**
+- [x] **Step 2: Check device and preserve existing data during upgrade.**
 
 Use `adb devices -l` to identify the authorized connected phone and query its ABI/package version. Use the matching APK and `adb install -r`; do not uninstall or clear data. If a signature or downgrade conflict occurs, report it without wiping. Verify installed version/build and launch `com.ichi2.anki.debug/com.ichi2.anki.IntentHandler`.
 
-- [ ] **Step 3: Inspect real reviewer content.**
+- [x] **Step 3: Inspect real reviewer content.**
 
 Read current app UI state before acting. Capture the final actual reviewer (not only an empty mocked WebView) and inspect word/IPA/meaning/Unit/audio, label hierarchy, margins and bottom scoring controls. Inspect front/back color stability and audio using reversible UI actions. Do not rate real user cards to test the palette; use the state tests for the six-step cycle unless an isolated disposable collection is available. Preserve user data and report exactly what was/wasn't exercised on device.
 
 Check short/long content and light/dark locally with focused rendering evidence when possible; report unavailable device modes honestly. Any visual bug found returns to the owning task implementer for a scoped repair/review. Keep build outputs in the worktree for delivery.
 
-- [ ] **Step 4: Report clean state and deliverable.**
+- [x] **Step 4: Report clean state and deliverable.**
 
 Run `git diff --check`, `git status --short --branch`, summarize actual validation and APK/phone outcome, and retain screenshots outside private app data. Whole-branch review follows this task; any review fix requires appropriate revalidation and APK upgrade before final delivery.
