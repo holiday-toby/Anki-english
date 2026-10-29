@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unit_study_title">按单元学习</string>
+    <string name="unit_study_quota_notice">单元学习独立于每日数量额度，评分计入复习计划</string>
+    <string name="unit_study_all">全部单元（按原计划）</string>
+    <string name="unit_study_start">开始学习</string>
+    <string name="unit_study_resume">继续 Unit %1$d</string>
+    <string name="unit_study_finish">结束本次单元学习</string>
+    <string name="unit_study_unit">Unit %1$d</string>
+    <string name="unit_study_empty">单元学习仅包含新卡片和到期卡片。当前没有可学习的卡片。</string>
+    <string name="unit_study_invalid">牌组或集合已更改，请关闭后重新打开单元选择。</string>
+    <string name="unit_study_modified">此学习牌组已在其他位置修改。已保留您的选择，请恢复设置后重试。</string>
+    <string name="unit_study_loading">正在加载…</string>
+    <string name="unit_study_retry">重试</string>
+    <plurals name="unit_study_total"><item quantity="other">共 %d 张</item></plurals>
+    <plurals name="unit_study_new"><item quantity="other">新卡 %d 张</item></plurals>
+    <plurals name="unit_study_due"><item quantity="other">到期 %d 张</item></plurals>
+    <string name="unit_study_error">无法加载或开始单元学习，请重试。</string>
+</resources>

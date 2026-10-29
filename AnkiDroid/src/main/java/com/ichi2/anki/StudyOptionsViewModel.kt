@@ -13,17 +13,23 @@ import com.ichi2.anki.observability.undoableOp
 import com.ichi2.anki.study.DeckKind
 import com.ichi2.anki.study.StudyAvailability
 import com.ichi2.anki.study.currentDeckStudyState
+import com.ichi2.anki.unitstudy.UnitStudyException
+import com.ichi2.anki.unitstudy.UnitStudyService
+import com.ichi2.anki.unitstudy.UnitStudyState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.io.File
+import java.lang.ref.WeakReference
 
 class StudyOptionsViewModel : ViewModel() {
     val flowOfState: StateFlow<StudyOptionsState>
         field = MutableStateFlow<StudyOptionsState>(StudyOptionsState.Loading)
     val state: StudyOptionsState get() = flowOfState.value
+    private var displayedCollection = WeakReference<Collection>(null)
+    internal val expectedCollection: Collection? get() = displayedCollection.get()
 
     val flowOfIsFilteredDeck: StateFlow<Boolean>
         field = MutableStateFlow(false)
@@ -46,8 +52,43 @@ class StudyOptionsViewModel : ViewModel() {
      * Refreshes the deck statistics, deck name, description, and menu-state flags from
      * the collection.
      */
+    internal val flowOfUnitStudyInfo: StateFlow<UnitStudyInfo?>
+        field = MutableStateFlow<UnitStudyInfo?>(null)
+
     suspend fun refreshData() {
-        withOpenColOrNull { updateStateFromCollection() }
+        flowOfUnitStudyInfo.value = null
+        val current =
+            withOpenColOrNull {
+                updateStateFromCollection()
+                this to decks.selected()
+            } ?: return
+        val (collection, deckId) = current
+        val service = UnitStudyService.forCurrentCollection()
+        val info =
+            try {
+                val state = service.load(deckId)
+                val borrowedHomes =
+                    withCol {
+                        if (this !== collection || decks.selected() != deckId) return@withCol emptyList<Long>()
+                        val scope = decks.deckAndChildIds(deckId).joinToString(",")
+                        db.queryLongList("select distinct odid from cards where odid in ($scope)")
+                    }
+                UnitStudyInfo(
+                    state,
+                    borrowedHomes.any {
+                        service
+                            .load(it)
+                            .activeSession
+                            ?.remainingCards
+                            ?.let { count -> count > 0 } == true
+                    },
+                )
+            } catch (_: UnitStudyException) {
+                null
+            }
+        withOpenColOrNull {
+            if (this === collection && decks.selected() == deckId && selectedDeckId == deckId) flowOfUnitStudyInfo.value = info
+        }
     }
 
     suspend fun rebuildCram() {
@@ -71,6 +112,7 @@ class StudyOptionsViewModel : ViewModel() {
      * See https://github.com/ankitects/anki/blob/b05c9d15986ab4e33daa2a47a947efb066bb69b6/qt/aqt/overview.py#L226-L272
      */
     private fun Collection.updateStateFromCollection() {
+        displayedCollection = WeakReference(this)
         val deck = decks.current()
         val study = currentDeckStudyState()
         val deckId = study.deckId
@@ -191,3 +233,8 @@ fun StudyOptionsState.deckNameOrNull(): String? =
         is StudyOptionsState.Empty -> deckName
         is StudyOptionsState.Loading -> null
     }
+
+internal data class UnitStudyInfo(
+    val state: UnitStudyState,
+    val hasBorrowedCards: Boolean,
+)

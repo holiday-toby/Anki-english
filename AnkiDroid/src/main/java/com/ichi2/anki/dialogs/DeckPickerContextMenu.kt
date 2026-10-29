@@ -13,12 +13,14 @@ import androidx.fragment.app.FragmentManager
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.CommonString
+import com.ichi2.anki.R
 import com.ichi2.anki.analytics.AnalyticsDialogFragment
 import com.ichi2.anki.compat.requireSerializableCompat
 import com.ichi2.anki.contextmenu.DeckPickerMenuContentProvider
 import com.ichi2.anki.dialogs.DeckPickerContextMenu.DeckPickerContextMenuOption
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.ui.internationalization.sentenceCase
+import com.ichi2.anki.unitstudy.supportsUnitStudy
 import com.ichi2.anki.utils.ext.requireLong
 import com.ichi2.anki.utils.ext.setFragmentResultListener
 import com.ichi2.utils.title
@@ -49,12 +51,14 @@ class DeckPickerContextMenu : AnalyticsDialogFragment() {
         DeckPickerMenuContentProvider.createOptionsList(
             requireArguments().getBoolean(ARG_DECK_IS_DYN),
             requireArguments().getBoolean(ARG_DECK_HAS_BURIED_IN_DECK),
+            requireArguments().getBoolean(ARG_UNIT_STUDY),
         )
 
     enum class DeckPickerContextMenuOption {
         RENAME_DECK,
         DECK_OPTIONS,
         CUSTOM_STUDY,
+        UNIT_STUDY,
         DELETE_DECK,
         EXPORT_DECK,
         UNBURY,
@@ -74,6 +78,7 @@ class DeckPickerContextMenu : AnalyticsDialogFragment() {
                     RENAME_DECK -> TR.sentenceCase.renameDeck
                     DECK_OPTIONS -> TR.sentenceCase.deckOptions
                     CUSTOM_STUDY -> TR.sentenceCase.customStudy
+                    UNIT_STUDY -> getString(R.string.unit_study_title)
                     DELETE_DECK -> TR.sentenceCase.deleteDeck
                     EXPORT_DECK -> getString(CommonString.export_deck)
                     UNBURY -> TR.studyingUnbury()
@@ -94,18 +99,23 @@ class DeckPickerContextMenu : AnalyticsDialogFragment() {
          * Builds a [DeckPickerContextMenu] for [deckId], reading the deck's name and
          * the dynamic / has-buried flags from the collection.
          */
-        suspend fun newInstance(deckId: DeckId): DeckPickerContextMenu =
-            withCol {
+        suspend fun newInstance(deckId: DeckId): DeckPickerContextMenu {
+            val supportsUnits = supportsUnitStudy(deckId)
+            return withCol {
                 DeckPickerContextMenu().apply {
                     arguments =
                         Bundle().apply {
                             putLong(ARG_DECK_ID, deckId)
                             putString(ARG_DECK_NAME, decks.name(deckId))
                             putBoolean(ARG_DECK_IS_DYN, decks.isFiltered(deckId))
+                            putBoolean(ARG_UNIT_STUDY, supportsUnits)
                             putBoolean(ARG_DECK_HAS_BURIED_IN_DECK, sched.haveBuried())
                         }
                 }
             }
+        }
+
+        const val ARG_UNIT_STUDY = "arg_unit_study"
 
         @VisibleForTesting
         const val ARG_DECK_ID = "arg_deck_id"

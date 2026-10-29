@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="unit_study_title">Study by unit</string>
+    <string name="unit_study_quota_notice">Unit study is independent of daily limits. Ratings update your review schedule.</string>
+    <string name="unit_study_all">All units (original schedule)</string>
+    <string name="unit_study_start">Start studying</string>
+    <string name="unit_study_resume">Continue Unit %1$d</string>
+    <string name="unit_study_finish">End this unit study</string>
+    <string name="unit_study_unit">Unit %1$d</string>
+    <string name="unit_study_empty">Only new and due cards are available for unit study. There are no eligible cards right now.</string>
+    <string name="unit_study_invalid">This deck or collection has changed. Close the picker and open it again.</string>
+    <string name="unit_study_modified">This study deck has been changed elsewhere. Your selection is saved. Restore its settings before retrying.</string>
+    <string name="unit_study_loading">Loading…</string>
+    <string name="unit_study_retry">Retry</string>
+    <plurals name="unit_study_total"><item quantity="one">%d card total</item><item quantity="other">%d cards total</item></plurals>
+    <plurals name="unit_study_new"><item quantity="one">%d new</item><item quantity="other">%d new</item></plurals>
+    <plurals name="unit_study_due"><item quantity="one">%d due</item><item quantity="other">%d due</item></plurals>
+    <string name="unit_study_error">Unable to load or start unit study. Please retry.</string>
+</resources>

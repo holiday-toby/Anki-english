@@ -37,6 +37,8 @@ import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.anki.reviewreminders.ReviewReminderScope
 import com.ichi2.anki.reviewreminders.ScheduleRemindersFragment
 import com.ichi2.anki.startup.ensureStorageIsReady
+import com.ichi2.anki.unitstudy.UnitStudyAction
+import com.ichi2.anki.unitstudy.registerUnitStudyResultHandler
 import com.ichi2.anki.utils.ext.setFragmentResultListener
 import com.ichi2.ui.RtlCompliantActionProvider
 import dev.androidbroadcast.vbpd.viewBinding
@@ -83,12 +85,13 @@ class StudyOptionsActivity :
             }
         }
         registerStudyOptionsStudyHandler {
-            Timber.i("Opening study screen from study options screen")
-            val reviewer = with(DeferredNavigation) { ReviewDeckDestination.CurrentDeck.toIntent() }
-            // go back to DeckPicker after studying when not in tablet mode
-            reviewer.flags = Intent.FLAG_ACTIVITY_FORWARD_RESULT
-            startActivity(reviewer)
-            finish()
+            openStudyReviewer()
+        }
+        registerUnitStudyResultHandler { result ->
+            when (result.action) {
+                UnitStudyAction.STUDY -> openStudyReviewer()
+                UnitStudyAction.REFRESH -> (currentFragment as? StudyOptionsFragment)?.refreshInterface()
+            }
         }
         registerStudyOptionsAddEditReminderHandler { did: DeckId ->
             Timber.i("Opening review reminders screen from study options screen")
@@ -104,6 +107,15 @@ class StudyOptionsActivity :
             }
             invalidateMenu()
         }
+    }
+
+    private fun openStudyReviewer() {
+        Timber.i("Opening study screen from study options screen")
+        val reviewer = with(DeferredNavigation) { ReviewDeckDestination.CurrentDeck.toIntent() }
+        // go back to DeckPicker after studying when not in tablet mode
+        reviewer.flags = Intent.FLAG_ACTIVITY_FORWARD_RESULT
+        startActivity(reviewer)
+        finish()
     }
 
     private val menuProvider: MenuProvider =

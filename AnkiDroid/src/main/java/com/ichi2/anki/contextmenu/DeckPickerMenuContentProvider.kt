@@ -12,6 +12,7 @@ import com.ichi2.anki.dialogs.DeckPickerContextMenuResult
 import com.ichi2.anki.dialogs.setDeckPickerContextMenuResult
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.settings.Prefs
+import com.ichi2.anki.unitstudy.supportsUnitStudy
 
 /**
  * MenuContentProvider implementation for DeckPicker for providing deck specific context menu items.
@@ -21,6 +22,7 @@ class DeckPickerMenuContentProvider(
     private val isDynamic: Boolean,
     private val hasBuriedInDeck: Boolean,
     private val deckPicker: DeckPicker,
+    private val supportsUnits: Boolean = false,
 ) : MenuContentProvider {
     override fun populateMenu(menu: Menu) {
         val options = createOptionsList()
@@ -46,7 +48,8 @@ class DeckPickerMenuContentProvider(
      * Creates the list of context menu options based on deck properties.
      * This is based on [DeckPickerContextMenu.createOptionsList]
      */
-    private fun createOptionsList(): List<DeckPickerContextMenu.DeckPickerContextMenuOption> = createOptionsList(isDynamic, hasBuriedInDeck)
+    private fun createOptionsList(): List<DeckPickerContextMenu.DeckPickerContextMenuOption> =
+        createOptionsList(isDynamic, hasBuriedInDeck, supportsUnits)
 
     companion object {
         /**
@@ -60,6 +63,7 @@ class DeckPickerMenuContentProvider(
             x: Float,
             y: Float,
         ) {
+            val supportsUnits = supportsUnitStudy(deckId)
             val provider =
                 withCol {
                     DeckPickerMenuContentProvider(
@@ -67,6 +71,7 @@ class DeckPickerMenuContentProvider(
                         isDynamic = decks.isFiltered(deckId),
                         hasBuriedInDeck = sched.haveBuried(),
                         deckPicker = deckPicker,
+                        supportsUnits = supportsUnits,
                     )
                 }
             val anchorParent = deckPicker.deckPickerBinding.deckPickerContent
@@ -78,6 +83,7 @@ class DeckPickerMenuContentProvider(
         fun createOptionsList(
             isDynamic: Boolean,
             hasBuriedInDeck: Boolean,
+            supportsUnits: Boolean = false,
         ): List<DeckPickerContextMenu.DeckPickerContextMenuOption> =
             mutableListOf<DeckPickerContextMenu.DeckPickerContextMenuOption>().apply {
                 add(DeckPickerContextMenu.DeckPickerContextMenuOption.ADD_CARD)
@@ -94,6 +100,7 @@ class DeckPickerMenuContentProvider(
                 if (!isDynamic) {
                     add(DeckPickerContextMenu.DeckPickerContextMenuOption.CUSTOM_STUDY)
                 }
+                if (supportsUnits) add(DeckPickerContextMenu.DeckPickerContextMenuOption.UNIT_STUDY)
                 add(DeckPickerContextMenu.DeckPickerContextMenuOption.EXPORT_DECK)
                 if (hasBuriedInDeck) {
                     add(DeckPickerContextMenu.DeckPickerContextMenuOption.UNBURY)

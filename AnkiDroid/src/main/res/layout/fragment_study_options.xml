@@ -50,6 +50,16 @@
                 android:paddingTop="16dp"
                 android:orientation="vertical">
 
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/studyoptions_unit_study"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="48dp"
+                    android:singleLine="false"
+                    android:text="@string/unit_study_title"
+                    android:visibility="gone" />
+
                 <com.ichi2.ui.FixedTextView
                     android:id="@+id/studyoptions_deck_name"
                     android:layout_width="match_parent"

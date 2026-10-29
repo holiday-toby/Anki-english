@@ -41,6 +41,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import anki.collection.OpChanges
 import com.ichi2.anki.CollectionManager.TR
+import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.backend.stripHTMLScriptAndStyleTags
 import com.ichi2.anki.common.crashreporting.CrashReportService
 import com.ichi2.anki.dialogs.customstudy.CustomStudyDialog
@@ -50,6 +51,9 @@ import com.ichi2.anki.libanki.Decks
 import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.ui.internationalization.sentenceCase
+import com.ichi2.anki.unitstudy.UnitStudyDialog
+import com.ichi2.anki.unitstudy.UnitStudyResult
+import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
 import com.ichi2.anki.utils.doOnApplyWindowInsets
 import com.ichi2.anki.utils.ext.launchCollectionInViewLifecycleScope
 import com.ichi2.anki.utils.ext.setFragmentResultListener
@@ -100,11 +104,23 @@ class StudyOptionsFragment :
         View.OnClickListener { v: View ->
             if (v.id == R.id.studyoptions_start) {
                 Timber.i("StudyOptionsFragment:: start study button pressed")
-                val state = viewModel.state
-                if (state !is StudyOptionsState.Congrats) {
-                    parentFragmentManager.setStudyOptionsStudyResult()
-                } else {
-                    showCustomStudyContextMenu()
+                val did = viewModel.selectedDeckId
+                val collection = viewModel.expectedCollection ?: return@OnClickListener
+                buttonStart.isEnabled = false
+                launchCatchingViewTask(getString(R.string.unit_study_invalid)) {
+                    try {
+                        val target = prepareNormalUnitStudy(did, collection)
+                        viewModel.refreshData()
+                        withCol { target.requireCollection(this) }
+                        if (viewModel.selectedDeckId != did) return@launchCatchingViewTask
+                        if (viewModel.state is StudyOptionsState.Congrats) {
+                            showCustomStudyContextMenu()
+                        } else if (viewModel.state !is StudyOptionsState.Empty) {
+                            parentFragmentManager.setStudyOptionsStudyResult(target)
+                        }
+                    } finally {
+                        if (view != null) buttonStart.isEnabled = true
+                    }
                 }
             }
         }
@@ -140,6 +156,7 @@ class StudyOptionsFragment :
         }
         setupContentInsets(view)
         viewModel.flowOfState.launchCollectionInViewLifecycleScope(::rebuildUi)
+        viewModel.flowOfUnitStudyInfo.launchCollectionInViewLifecycleScope { rebuildUi(viewModel.state) }
         refreshInterface()
     }
 
@@ -360,7 +377,10 @@ class StudyOptionsFragment :
     }
 
     private fun rebuildUi(state: StudyOptionsState) {
-        if (state is StudyOptionsState.Loading) return
+        if (state is StudyOptionsState.Loading) {
+            view?.findViewById<View>(R.id.studyoptions_unit_study)?.isVisible = false
+            return
+        }
         view?.findViewById<View?>(R.id.progress_bar)?.visibility = View.GONE
         // Don't do anything if the fragment is no longer attached to it's Activity or col has been closed
         if (activity == null) {
@@ -401,6 +421,18 @@ class StudyOptionsFragment :
                 buttonStart.setText(CommonString.studyoptions_start)
             }
             is StudyOptionsState.Loading -> return
+        }
+
+        val unitInfo = viewModel.flowOfUnitStudyInfo.value
+        studyOptionsView.findViewById<Button>(R.id.studyoptions_unit_study).apply {
+            isVisible = unitInfo?.state?.let { it.units.isNotEmpty() || it.activeSession != null } == true
+            setOnClickListener {
+                requireActivity().showDialogFragment(UnitStudyDialog.newInstance(viewModel.selectedDeckId))
+            }
+        }
+        if (unitInfo?.hasBorrowedCards == true) {
+            buttonStart.isVisible = true
+            buttonStart.setText(CommonString.studyoptions_start)
         }
 
         val isDynamic =
@@ -535,10 +567,17 @@ class StudyOptionsFragment :
             )
         }
 
-        fun FragmentActivity.registerStudyOptionsStudyHandler(action: () -> Unit) {
-            setFragmentResultListener(REQUEST_STUDY_OPTIONS_STUDY) { _, _ ->
+        internal fun FragmentActivity.registerStudyOptionsStudyHandler(action: (UnitStudyResult) -> Unit) {
+            setFragmentResultListener(REQUEST_STUDY_OPTIONS_STUDY) { _, bundle ->
                 Timber.i("Received fragment result from study options fragment to start studying")
-                action()
+                val result = UnitStudyResult.fromBundle(bundle)
+                launchCatchingTask(getString(R.string.unit_study_invalid)) {
+                    withCol {
+                        result.requireCollection(this)
+                        decks.select(result.deckId)
+                    }
+                    action(result)
+                }
             }
         }
 
@@ -550,8 +589,8 @@ class StudyOptionsFragment :
             }
         }
 
-        private fun FragmentManager.setStudyOptionsStudyResult() {
-            setFragmentResult(REQUEST_STUDY_OPTIONS_STUDY, Bundle())
+        private fun FragmentManager.setStudyOptionsStudyResult(target: UnitStudyResult) {
+            setFragmentResult(REQUEST_STUDY_OPTIONS_STUDY, target.toBundle())
         }
 
         private fun FragmentManager.setStudyOptionsAddEditReminderResult(did: DeckId) {

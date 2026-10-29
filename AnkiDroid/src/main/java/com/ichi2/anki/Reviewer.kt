@@ -144,6 +144,7 @@ import com.ichi2.anki.snackbar.showSnackbar
 import com.ichi2.anki.startup.ensureStorageIsReady
 import com.ichi2.anki.ui.internationalization.sentenceCase
 import com.ichi2.anki.ui.windows.reviewer.ReviewerFragment
+import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
 import com.ichi2.anki.utils.ext.cardStatsNoCardClean
 import com.ichi2.anki.utils.ext.flag
 import com.ichi2.anki.utils.ext.getLongOrNull
@@ -830,9 +831,15 @@ open class Reviewer :
             openMicToolbar()
         }
 
-        launchCatchingTask {
+        val requestedDeck = col.decks.selected()
+        launchCatchingTask(getString(R.string.unit_study_invalid)) {
+            val target = prepareNormalUnitStudy(requestedDeck, col)
             DefaultDeckTemplateUpdater(this@Reviewer).updateIfEligible()
-            withCol { startTimebox() }
+            withCol {
+                target.requireCollection(this)
+                decks.select(requestedDeck)
+                startTimebox()
+            }
             updateCardAndRedraw()
         }
         disableDrawerSwipeOnConflicts()

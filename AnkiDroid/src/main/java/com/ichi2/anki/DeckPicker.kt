@@ -195,6 +195,10 @@ import com.ichi2.anki.ui.animations.fadeIn
 import com.ichi2.anki.ui.animations.fadeOut
 import com.ichi2.anki.ui.internationalization.sentenceCase
 import com.ichi2.anki.ui.windows.permissions.PermissionsActivity
+import com.ichi2.anki.unitstudy.UnitStudyAction
+import com.ichi2.anki.unitstudy.UnitStudyDialog
+import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
+import com.ichi2.anki.unitstudy.registerUnitStudyResultHandler
 import com.ichi2.anki.utils.Destination
 import com.ichi2.anki.utils.ShortcutUtils
 import com.ichi2.anki.utils.ext.dismissAllDialogFragments
@@ -473,7 +477,7 @@ open class DeckPicker :
         selectionType: DeckSelectionType,
     ) {
         Timber.i("DeckPicker:: Selected deck with id %d", deckId)
-        launchCatchingTask {
+        launchCatchingTask(getString(R.string.unit_study_invalid)) {
             handleDeckSelection(deckId, selectionType)
             if (fragmented) {
                 // Calling notifyDataSetChanged() will update the color of the selected deck.
@@ -676,6 +680,15 @@ open class DeckPicker :
         registerStudyOptionsStudyHandler {
             Timber.d("Opening study screen from DeckPicker's study options panel")
             openReviewer()
+        }
+        registerUnitStudyResultHandler { result ->
+            when (result.action) {
+                UnitStudyAction.STUDY -> openReviewer()
+                UnitStudyAction.REFRESH -> {
+                    updateDeckList()
+                    fragment?.refreshInterface()
+                }
+            }
         }
 
         registerStudyOptionsAddEditReminderHandler { did: DeckId ->
@@ -1039,7 +1052,7 @@ open class DeckPicker :
         viewModel.flowOfDeleteDeckConfirmation.launchCollectionInLifecycleScope(::showDeleteDeckConfirmationDialog)
         viewModel.flowOfRenameDeck.launchCollectionInLifecycleScope(::renameDeckDialog)
         viewModel.flowOfStudyDeck.launchCollectionInLifecycleScope { deckId ->
-            launchCatchingTask {
+            launchCatchingTask(getString(R.string.unit_study_invalid)) {
                 handleDeckSelection(deckId, DeckSelectionType.SKIP_STUDY_OPTIONS)
             }
         }
@@ -1113,6 +1126,9 @@ open class DeckPicker :
                 Timber.i("ContextMenu: Open deck options selected")
                 viewModel.openDeckOptions(deckId)
                 dismissAllDialogFragments()
+            }
+            DeckPickerContextMenuOption.UNIT_STUDY -> {
+                showDialogFragment(UnitStudyDialog.newInstance(deckId))
             }
             DeckPickerContextMenuOption.CUSTOM_STUDY -> {
                 Timber.i("ContextMenu: Custom study option selected")
@@ -2336,7 +2352,8 @@ open class DeckPicker :
 
     @NeedsTest("14608: Ensure that the deck options refer to the selected deck")
     @NeedsTest("18586: handle clicking on an empty filtered deck")
-    private suspend fun handleDeckSelection(
+    @VisibleForTesting
+    internal suspend fun handleDeckSelection(
         did: DeckId,
         selectionType: DeckSelectionType,
     ) {
@@ -2362,21 +2379,44 @@ open class DeckPicker :
             updateDeckList()
         }
 
-        withCol { decks.select(did) }
+        val exists =
+            withCol {
+                if (!decks.have(did)) {
+                    false
+                } else {
+                    decks.select(did)
+                    true
+                }
+            }
+        if (!exists) return
         deckListAdapter.updateSelectedDeck(did)
         // Also forget the last deck used by the Browser
         CardBrowser.clearLastDeckId()
         viewModel.focusedDeck = did
 
-        // TODO: Reuse dueTree from ViewModel instead of recalculating for better performance.
-        val deck = withCol { sched.deckDueTree().find(did) }
+        // Viewing details is read-only, including when all source cards are borrowed.
+        if (selectionType == DeckSelectionType.SHOW_STUDY_OPTIONS) {
+            openStudyOptions()
+            return
+        }
+        if (selectionType == DeckSelectionType.DEFAULT && binding.studyoptionsFragment != null) {
+            tryShowStudyOptionsPanel()
+            return
+        }
+        val target = prepareNormalUnitStudy(did)
+        // Read availability only after managed borrowed cards have returned.
+        val deck =
+            withCol {
+                target.requireCollection(this)
+                sched.deckDueTree().find(did)
+            }
         if (deck?.hasCardsReadyToStudy() == true) {
             openReviewerOrStudyOptions(selectionType)
             return
         }
 
         val isEmpty = withCol { decks.cardCount(did, includeSubdecks = true) == 0 }
-        if (!deck?.filtered!! && isEmpty) {
+        if (deck?.filtered != true && isEmpty) {
             showEmptyDeckSnackbar()
             updateUi()
         } else {
@@ -2559,7 +2599,7 @@ open class DeckPicker :
      */
     fun hasAtLeastOneDeckBeingDisplayed(): Boolean = deckListAdapter.itemCount > 0 && decksLayoutManager.getChildAt(0) != null
 
-    private enum class DeckSelectionType {
+    internal enum class DeckSelectionType {
         /** Show study options if fragmented, otherwise, review  */
         DEFAULT,
 
