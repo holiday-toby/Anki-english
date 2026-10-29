@@ -55,6 +55,7 @@ internal data class UnitStudyState(val sourceDeckId: DeckId, val sourceDeckName:
 internal enum class UnitStudyFailure { INVALID_SOURCE, EMPTY, EXTERNALLY_MODIFIED }
 internal class UnitStudyException(val reason: UnitStudyFailure) : Exception(reason.name)
 internal class UnitStudyService {
+    companion object { suspend fun forCurrentCollection(): UnitStudyService }
     suspend fun load(deckId: DeckId): UnitStudyState
     suspend fun start(sourceDeckId: DeckId, unitNumber: Int): DeckId
     suspend fun resume(sourceDeckId: DeckId): DeckId
@@ -63,7 +64,7 @@ internal class UnitStudyService {
 }
 ```
 
-`load` accepts a normal source or owned managed deck and resolves source. A normal no-Unit deck yields empty units and no entry. An unsupported filtered/missing source throws INVALID_SOURCE. `prepareNormalStudy` is a no-op for unmanaged decks and valid owned filtered decks; for a normal deck it finishes owned sessions whose source is that deck or a descendant. Every public operation obtains the current collection and validates within its serialized collection block; do not cache collection instances across calls. An application-local coroutine mutex can serialize multi-operation action sequences if necessary; collection mutations use existing notifier contracts, returning actual OpChanges rather than Unit through undoableOp.
+`load` accepts a normal source or owned managed deck and resolves source. A normal no-Unit deck yields empty units and no entry. An unsupported filtered/missing source throws INVALID_SOURCE. `prepareNormalStudy` is a no-op for unmanaged decks and valid owned filtered decks; for a normal deck it finishes owned sessions whose source is that deck or a descendant. Every public operation obtains the current collection and validates within its serialized collection block; do not cache collection instances for operations across calls. `forCurrentCollection` binds a weak reference solely for identity checks inside every operation, rejecting INVALID_SOURCE if the collection changed or reopened; the default constructor intentionally targets the current collection for ordinary host actions. An application-local coroutine mutex can serialize multi-operation action sequences if necessary; collection mutations use existing notifier contracts, returning actual OpChanges rather than Unit through undoableOp.
 
 - [ ] **Step 1: Establish failing real-backend fixtures.** Extend `RobolectricTest`; build notes with tags via existing note helpers and move cards to source/child/foreign decks. Include Unit 1, Unit 2 and Unit 10, invalid Unit tags, a future review, due review, buried and suspended cards. Capture complete note/card/revlog rows before read-only load. Minimal intent:
 
