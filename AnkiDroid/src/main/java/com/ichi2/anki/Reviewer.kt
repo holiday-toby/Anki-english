@@ -744,6 +744,7 @@ open class Reviewer :
         }
 
         launchCatchingTask {
+            DefaultDeckTemplateUpdater(this@Reviewer).updateIfEligible()
             withCol { startTimebox() }
             updateCardAndRedraw()
         }

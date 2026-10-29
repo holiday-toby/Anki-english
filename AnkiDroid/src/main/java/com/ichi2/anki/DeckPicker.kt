@@ -1007,10 +1007,14 @@ open class DeckPicker :
                                     withStarted { showStarterDeckRetry() }
                                 }
                             }
+                            DefaultDeckTemplateUpdater(this@DeckPicker).updateIfEligible()
                             withStarted { finishStartup() }
                         }
                     } else {
-                        finishStartup()
+                        lifecycleScope.launch {
+                            DefaultDeckTemplateUpdater(this@DeckPicker).updateIfEligible()
+                            withStarted { finishStartup() }
+                        }
                     }
                 }
                 is StartupResponse.FatalError -> {
@@ -1984,6 +1988,7 @@ open class DeckPicker :
             val result = DefaultDeckInstaller(this).installIfEligible(requestedByLocalSetup = true, explicitRetry = explicitRetry)
             starterDeckRetryPending = result == DefaultDeckInstaller.InstallResult.RetryRequired
             if (result == DefaultDeckInstaller.InstallResult.Installed) {
+                DefaultDeckTemplateUpdater(this).updateIfEligible()
                 // Startup may still own the first ordinary refresh, which updateDeckList() skips.
                 viewModel.reloadDeckCounts().join()
             } else if (starterDeckRetryPending) {

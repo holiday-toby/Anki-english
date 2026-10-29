@@ -165,6 +165,41 @@ class DeckPickerStartupTest : RobolectricTest() {
     }
 
     @Test
+    fun `ordinary startup updates an imported legacy template before automatic sync`() {
+        runTest {
+            DefaultDeckInstaller(targetContext).installIfEligible(true)
+            val presentation =
+                targetContext.assets.open(DefaultDeckTemplateUpdater.ASSET_NAME).bufferedReader().use {
+                    org.json.JSONObject(it.readText())
+                }
+            CollectionManager.withCol {
+                val model = notetypes.get(DefaultDeckTemplateUpdater.MODEL_ID)!!.deepClone()
+                val legacy = presentation.getJSONObject("legacy")
+                model.templates[0].qfmt = legacy.getString("qfmt")
+                model.templates[0].afmt = legacy.getString("afmt")
+                model.css = legacy.getString("css")
+                notetypes.updateDict(model)
+            }
+        }
+        var templateAtSync: String? = null
+        mockkObject(NetworkUtils)
+        try {
+            every { NetworkUtils.isOnline } answers {
+                templateAtSync = col.notetypes.get(DefaultDeckTemplateUpdater.MODEL_ID)!!.css
+                false
+            }
+            withStarterDeckStartup(requested = false, autoSync = true) {
+                advanceRobolectricLooperUntil { templateAtSync != null }
+                assertTrue(templateAtSync!!.contains("/* shanghai-vocabulary-template:v2 */"))
+                assertEquals(840, col.noteCount())
+                assertEquals(840, col.cardCount())
+            }
+        } finally {
+            unmockkObject(NetworkUtils)
+        }
+    }
+
+    @Test
     fun `startup without the local setup extra leaves an empty collection untouched`() {
         // Even an interrupted earlier import must not opt a normal launch into retrying.
         getPreferences().edit { putBoolean(PREF_DEFAULT_DECK_IMPORT_STARTED, true) }

@@ -12,6 +12,7 @@ from pathlib import Path
 import argparse
 import csv
 import html
+import json
 import re
 import tempfile
 import wave
@@ -147,16 +148,19 @@ def write_package(entries: list[DeckEntry], audio_dir: Path, output_path: Path) 
     for path in audio_paths:
         if not path.is_file() or path.stat().st_size == 0:
             raise ValueError(f'Missing audio: {path}')
+    template_path = (Path(__file__).resolve().parents[2] /
+                     'AnkiDroid/src/main/assets/starter-deck/shanghai-template.json')
+    presentation = json.loads(template_path.read_text(encoding='utf-8'))
     model = genanki.Model(
-        1761494401,
+        presentation['modelId'],
         'Shanghai Junior High English',
         fields=[{'name': name} for name in ['English', 'IPA', 'Chinese', 'Unit', 'Audio']],
         templates=[{
             'name': 'English to Chinese',
-            'qfmt': '{{English}}<br>{{IPA}}<br>{{Audio}}',
-            'afmt': '{{FrontSide}}<hr id="answer">{{Chinese}}<br>{{Unit}}',
+            'qfmt': presentation['qfmt'],
+            'afmt': presentation['afmt'],
         }],
-        css='.card { font-family: sans-serif; font-size: 24px; text-align: center; }',
+        css=presentation['css'],
     )
     deck = genanki.Deck(1761494402, '上海初中英语词汇')
     for entry, path in zip(entries, audio_paths):
