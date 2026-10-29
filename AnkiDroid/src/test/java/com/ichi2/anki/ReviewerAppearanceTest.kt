@@ -6,12 +6,16 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.content.edit
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.children
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ichi2.anki.common.preferences.sharedPrefs
 import com.ichi2.anki.common.utils.dp
@@ -23,10 +27,13 @@ import com.ichi2.testutils.dispatchInsets
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
 class ReviewerAppearanceTest : RobolectricTest() {
@@ -150,6 +157,108 @@ class ReviewerAppearanceTest : RobolectricTest() {
             val view = reviewer.findViewById<ViewGroup>(button)
             assertTrue(view.layoutParams.height >= 48.dp.toPx(reviewer))
             assertEquals(label, view.getChildAt(0).id)
+        }
+    }
+
+    @Test
+    fun `eink held and keyboard focused controls retain text contrast`() {
+        PrefsRepository(targetContext).apply {
+            appTheme = AppTheme.DAY
+            dayTheme = DayTheme.EINK
+        }
+        checkControlStates()
+    }
+
+    @Test
+    fun `light controls retain contrast when animations are disabled`() {
+        PrefsRepository(targetContext).apply {
+            appTheme = AppTheme.DAY
+            dayTheme = DayTheme.LIGHT
+        }
+        Settings.Global.putFloat(targetContext.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        checkControlStates()
+    }
+
+    private fun checkControlStates() {
+        addBasicNote("Hello", "World")
+        val reviewer = ReviewerTest.startReviewer(this)
+
+        fun check(id: Int) {
+            val control = reviewer.findViewById<ViewGroup>(id)
+            assertTrue(control.background is StateListDrawable)
+            val idle = control.background.current
+
+            fun assertContrast() {
+                val background = (control.background.current as GradientDrawable).color!!.defaultColor
+                control.children.filterIsInstance<TextView>().forEach { label ->
+                    assertTrue(
+                        "${label.text}: foreground ${label.currentTextColor} on $background must remain readable",
+                        ColorUtils.calculateContrast(label.currentTextColor, background) >= 4.5,
+                    )
+                }
+                assertNotSame("state must have visible feedback", idle, control.background.current)
+            }
+            control.isPressed = true
+            assertTrue(control.isPressed)
+            assertContrast()
+            control.isPressed = false
+            control.isFocusableInTouchMode = true
+            assertTrue("keyboard focus reaches the control", control.requestFocus())
+            assertTrue(control.isFocused)
+            assertContrast()
+            control.clearFocus()
+        }
+        check(R.id.flashcard_layout_flip)
+        reviewer.displayCardAnswer()
+        advanceRobolectricLooper()
+        for (id in listOf(
+            R.id.flashcard_layout_ease1,
+            R.id.flashcard_layout_ease2,
+            R.id.flashcard_layout_ease3,
+            R.id.flashcard_layout_ease4,
+        )) {
+            check(id)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `narrow large text chips keep multi digit counts and hidden counts fully visible`() {
+        RuntimeEnvironment.setQualifiers("w320dp-h640dp-mdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        addBasicNote("Hello", "World")
+        val reviewer = ReviewerTest.startReviewer(this)
+        assertEquals(2f, reviewer.resources.configuration.fontScale, 0.01f)
+        val chips = listOf(R.id.reviewer_new_chip, R.id.reviewer_learn_chip, R.id.reviewer_review_chip)
+        val countIds = listOf(R.id.new_number, R.id.learn_number, R.id.review_number)
+        for ((id, count) in countIds.zip(listOf("123", "456", "???"))) reviewer.findViewById<TextView>(id).text = count
+        val topBar = reviewer.findViewById<View>(R.id.top_bar)
+        topBar.measure(
+            View.MeasureSpec.makeMeasureSpec(320.dp.toPx(reviewer), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        )
+        topBar.layout(0, 0, topBar.measuredWidth, topBar.measuredHeight)
+        for ((chipId, countId) in chips.zip(countIds)) {
+            val chip = reviewer.findViewById<ViewGroup>(chipId)
+            val count = reviewer.findViewById<TextView>(countId)
+            assertTrue(
+                "${count.text} has space for its complete number",
+                count.width - count.compoundPaddingLeft - count.compoundPaddingRight >= count.paint.measureText(count.text.toString()),
+            )
+            for (text in chip.children.filterIsInstance<TextView>()) {
+                assertTrue("${text.text} has a laid-out line", text.layout.lineCount > 0)
+                assertEquals(text.text.length, text.layout.getLineEnd(text.layout.lineCount - 1))
+                assertEquals(0, text.layout.getEllipsisCount(text.layout.lineCount - 1))
+                for (line in 0 until text.layout.lineCount) {
+                    assertTrue(
+                        "${text.text} line $line fits its measured width",
+                        text.layout.getLineWidth(line) <= text.width - text.compoundPaddingLeft - text.compoundPaddingRight,
+                    )
+                }
+                assertTrue("${text.text} fits the chip height", text.bottom <= chip.height - chip.paddingBottom)
+                assertTrue(text.left >= chip.paddingLeft)
+                assertTrue(text.right <= chip.width - chip.paddingRight)
+            }
         }
     }
 

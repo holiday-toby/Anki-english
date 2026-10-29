@@ -50,75 +50,82 @@
         android:layout_below="@id/reviewer_deck_name"
         android:layout_marginTop="8dp"
         android:orientation="horizontal">
+        <!-- Separate wrapping rows keep large labels from consuming the count width. -->
         <LinearLayout
             android:id="@+id/reviewer_new_chip"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:minHeight="48dp"
             android:layout_weight="1"
             android:layout_marginHorizontal="3dp"
             android:paddingHorizontal="4dp"
+            android:paddingVertical="4dp"
             android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="vertical">
             <TextView
                 android:id="@+id/reviewer_new_label"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/reviewer_queue_new"
+                android:gravity="center"
                 android:textSize="13sp" />
             <com.ichi2.ui.FixedTextView
                 android:id="@+id/new_number"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingStart="6dp"
+                android:gravity="center"
                 android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/reviewer_learn_chip"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:minHeight="48dp"
             android:layout_weight="1"
             android:layout_marginHorizontal="3dp"
             android:paddingHorizontal="4dp"
+            android:paddingVertical="4dp"
             android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="vertical">
             <TextView
                 android:id="@+id/reviewer_learn_label"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/reviewer_queue_learning"
+                android:gravity="center"
                 android:textSize="13sp" />
             <com.ichi2.ui.FixedTextView
                 android:id="@+id/learn_number"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingStart="6dp"
+                android:gravity="center"
                 android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
         <LinearLayout
             android:id="@+id/reviewer_review_chip"
             android:layout_width="0dp"
-            android:layout_height="wrap_content"
+            android:layout_height="match_parent"
             android:minHeight="48dp"
             android:layout_weight="1"
             android:layout_marginHorizontal="3dp"
             android:paddingHorizontal="4dp"
+            android:paddingVertical="4dp"
             android:gravity="center"
-            android:orientation="horizontal">
+            android:orientation="vertical">
             <TextView
                 android:id="@+id/reviewer_review_label"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/reviewer_queue_review"
+                android:gravity="center"
                 android:textSize="13sp" />
             <com.ichi2.ui.FixedTextView
                 android:id="@+id/review_number"
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingStart="6dp"
+                android:gravity="center"
                 android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>

@@ -4,6 +4,7 @@ package com.ichi2.anki
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -142,6 +143,51 @@ class ReviewerScreenshotTest : ScreenshotTest() {
         withReviewer { reviewer ->
             reviewer.simulateRevealedSystemBars()
             captureScreen("fullscreen_all_gone_bars_revealed")
+        }
+    }
+
+    @Test
+    fun controlsWithoutAnimations() {
+        Settings.Global.putFloat(targetContext.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        withReviewer { reviewer ->
+            val flip = reviewer.findViewById<View>(R.id.flashcard_layout_flip)
+            flip.isPressed = true
+            captureScreen("flip_held_without_animations")
+            flip.isPressed = false
+            flip.isFocusableInTouchMode = true
+            flip.requestFocus()
+            captureScreen("flip_focused_without_animations")
+            flip.clearFocus()
+            reviewer.displayCardAnswer()
+            advanceRobolectricLooper()
+            val ratings =
+                listOf(
+                    R.id.flashcard_layout_ease1,
+                    R.id.flashcard_layout_ease2,
+                    R.id.flashcard_layout_ease3,
+                    R.id.flashcard_layout_ease4,
+                ).map {
+                    reviewer.findViewById<View>(it)
+                }
+            ratings.forEach { it.isPressed = true }
+            captureScreen("ratings_held_without_animations")
+            ratings.forEach { it.isPressed = false }
+            ratings.first().isFocusableInTouchMode = true
+            ratings.first().requestFocus()
+            captureScreen("rating_focused_without_animations")
+        }
+    }
+
+    @Test
+    fun narrowLargeQueueCounts() {
+        RuntimeEnvironment.setQualifiers("w320dp-h640dp-mdpi")
+        RuntimeEnvironment.setFontScale(2f)
+        withReviewer { reviewer ->
+            for ((id, count) in listOf(R.id.new_number to "123", R.id.learn_number to "456", R.id.review_number to "???")) {
+                reviewer.findViewById<TextView>(id).text = count
+            }
+            advanceRobolectricLooper()
+            captureScreen("narrow_large_queue_counts")
         }
     }
 

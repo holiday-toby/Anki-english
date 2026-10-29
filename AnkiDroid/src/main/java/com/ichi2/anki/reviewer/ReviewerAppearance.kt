@@ -61,17 +61,19 @@ internal class ReviewerAppearance(
         fill: Int,
         radius: Int = 14,
         stroke: Int = boundary,
+        strokeWidth: Int = 1,
     ): GradientDrawable =
         GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = radius.dp.toPx(context).toFloat()
             setColor(fill)
-            setStroke(1.dp.toPx(context), stroke)
+            setStroke(strokeWidth.dp.toPx(context), stroke)
         }
 
     private fun control(
         fill: Int,
         stroke: Int,
+        foreground: Int,
         animated: Boolean,
     ): Drawable {
         val shape = rounded(fill, stroke = stroke)
@@ -79,8 +81,10 @@ internal class ReviewerAppearance(
             RippleDrawable(ColorStateList.valueOf((text and 0x00FFFFFF) or 0x22000000), shape, rounded(Color.WHITE))
         } else {
             android.graphics.drawable.StateListDrawable().apply {
-                addState(intArrayOf(android.R.attr.state_pressed), rounded(boundary, stroke = stroke))
-                addState(intArrayOf(android.R.attr.state_focused), rounded(boundary, stroke = stroke))
+                // Keep the readable text/fill pair in every state. The thicker contrasting
+                // outline supplies feedback without turning E-Ink text black-on-black.
+                addState(intArrayOf(android.R.attr.state_pressed), rounded(fill, stroke = foreground, strokeWidth = 3))
+                addState(intArrayOf(android.R.attr.state_focused), rounded(fill, stroke = foreground, strokeWidth = 3))
                 addState(intArrayOf(), shape)
             }
         }
@@ -91,7 +95,7 @@ internal class ReviewerAppearance(
         index: Int,
         animated: Boolean,
     ) {
-        root.background = control(ratingSurfaces[index], boundary, animated)
+        root.background = control(ratingSurfaces[index], boundary, ratingText[index], animated)
         setTextColor(root, ratingText[index])
     }
 
@@ -99,8 +103,9 @@ internal class ReviewerAppearance(
         root: View,
         animated: Boolean,
     ) {
-        root.background = control(accent, accent, animated)
-        setTextColor(root, if (night && !eink) Color.BLACK else Color.WHITE)
+        val foreground = if (night && !eink) Color.BLACK else Color.WHITE
+        root.background = control(accent, accent, foreground, animated)
+        setTextColor(root, foreground)
     }
 
     fun decorateChip(
