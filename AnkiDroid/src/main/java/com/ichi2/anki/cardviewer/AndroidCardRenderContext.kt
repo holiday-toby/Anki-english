@@ -116,9 +116,16 @@ class AndroidCardRenderContext(
             context: Context,
             col: Collection,
             typeAnswer: TypeAnswer,
+            reviewerEink: Boolean = false,
         ): AndroidCardRenderContext {
             val preferences = context.sharedPrefs()
-            val cardAppearance = CardAppearance.create(ReviewerCustomFonts(), preferences, context.resources.configuration.fontScale)
+            val cardAppearance =
+                CardAppearance.create(
+                    ReviewerCustomFonts(),
+                    preferences,
+                    context.resources.configuration.fontScale,
+                    reviewerEink,
+                )
             val cardHtmlTemplate = CardTemplate.load(context)
             val showAudioPlayButtons = !col.config.hideAudioPlayButtons
             return AndroidCardRenderContext(

@@ -12,9 +12,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.Region
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -31,6 +35,7 @@ import android.view.SubMenu
 import android.view.TouchDelegate
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityNodeInfo.TouchDelegateInfo
 import android.webkit.WebView
 import android.widget.ImageView
@@ -61,6 +66,7 @@ import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.navigationBars
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.children
 import androidx.core.view.isGone
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updateMargins
@@ -68,7 +74,6 @@ import androidx.core.view.updatePadding
 import androidx.lifecycle.lifecycleScope
 import anki.frontend.SetSchedulingStatesRequest
 import anki.scheduler.CardAnswer.Rating
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.snackbar.Snackbar
 import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.CollectionManager.withCol
@@ -76,6 +81,7 @@ import com.ichi2.anki.Whiteboard.Companion.createInstance
 import com.ichi2.anki.Whiteboard.OnPaintColorChangeListener
 import com.ichi2.anki.cardviewer.Gesture
 import com.ichi2.anki.cardviewer.ViewerCommand
+import com.ichi2.anki.common.android.animationEnabled
 import com.ichi2.anki.common.annotations.NeedsTest
 import com.ichi2.anki.common.crashreporting.CrashReportService
 import com.ichi2.anki.common.destinations.CardInfoDestination
@@ -121,7 +127,10 @@ import com.ichi2.anki.reviewer.CardMarker
 import com.ichi2.anki.reviewer.CardSide
 import com.ichi2.anki.reviewer.FullScreenMode
 import com.ichi2.anki.reviewer.FullScreenMode.Companion.isFullScreenReview
+import com.ichi2.anki.reviewer.ReviewerAppearance
 import com.ichi2.anki.reviewer.ReviewerBinding
+import com.ichi2.anki.reviewer.ReviewerCardPalette
+import com.ichi2.anki.reviewer.ReviewerPaletteState
 import com.ichi2.anki.reviewer.ReviewerUi
 import com.ichi2.anki.scheduling.ForgetCardsDialog
 import com.ichi2.anki.scheduling.SetDueDateDialog
@@ -157,7 +166,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import timber.log.Timber
 import kotlin.coroutines.resume
-import com.ichi2.anki.common.android.R as CommonR
 
 @Suppress("LeakingThis")
 @NeedsTest("#14709: Timebox shouldn't appear instantly when the Reviewer is opened")
@@ -165,6 +173,14 @@ open class Reviewer :
     AbstractFlashcardViewer(),
     ReviewerUi,
     BindingProcessor<ReviewerBinding, ViewerCommand> {
+    internal var cardPalette = ReviewerCardPalette()
+        private set
+
+    override val useReviewerEinkAppearance: Boolean = true
+
+    private val appearance get() = ReviewerAppearance(this)
+    private val answerFieldBasePadding by lazy { findViewById<View>(R.id.answer_field).paddingLeft }
+
     private var queueState: CurrentQueueState? = null
     private val customSchedulingKey = TimeManager.time.intTimeMS().toString()
     private var hasDrawerSwipeConflicts = false
@@ -260,14 +276,97 @@ open class Reviewer :
         toolbar = findViewById(R.id.toolbar)
         micToolBarLayer = findViewById(R.id.mic_tool_bar_layer)
         processor = BindingMap(sharedPrefs(), ViewerCommand.entries, this)
+        cardPalette =
+            ReviewerCardPalette(
+                ReviewerPaletteState(
+                    savedInstanceState?.getLongOrNull(STATE_PALETTE_CARD),
+                    savedInstanceState?.getInt(STATE_PALETTE_INDEX, -1) ?: -1,
+                ),
+            )
+        applyReviewerChrome()
         setupEdgeToEdge()
-        if (!sharedPrefs().getBoolean("showDeckTitle", false)) {
-            // avoid showing "AnkiDroid"
-            supportActionBar?.title = ""
-        }
         startLoadingCollection()
         registerOnForgetHandler { listOf(currentCardId!!) }
         previousCardId = savedInstanceState?.getLongOrNull(STATE_PREVIOUS_CARD_ID)
+    }
+
+    private fun applyReviewerChrome() {
+        val style = appearance
+        window.setBackgroundDrawable(ColorDrawable(style.page))
+        findViewById<View>(R.id.root_layout).setBackgroundColor(style.page)
+        findViewById<View>(R.id.toolbar_container).setBackgroundColor(style.page)
+        findViewById<View>(R.id.top_bar).setBackgroundColor(style.page)
+        toolbar.setTitleTextColor(style.text)
+        toolbar.setSubtitleTextColor(style.secondary)
+        toolbar.navigationIcon?.setTint(style.text)
+        toolbar.overflowIcon?.setTint(style.text)
+        drawerToggle.drawerArrowDrawable.color = style.text
+        drawerLayout.setStatusBarBackgroundColor(style.page)
+        findViewById<TextView>(R.id.reviewer_deck_name).setTextColor(style.secondary)
+        findViewById<TextView>(R.id.card_time).setTextColor(style.secondary)
+        style.decorateChip(findViewById(R.id.reviewer_new_chip), 3)
+        style.decorateChip(findViewById(R.id.reviewer_learn_chip), 1)
+        style.decorateChip(findViewById(R.id.reviewer_review_chip), 2)
+        applyCardSurface()
+    }
+
+    private fun decorateAnswerControls() {
+        val style = appearance
+        answerControlIds.take(4).forEachIndexed { index, id ->
+            style.decorateRating(findViewById(id), index, animationEnabled())
+        }
+        style.decorateFlip(findViewById(R.id.flashcard_layout_flip), animationEnabled())
+    }
+
+    private fun applyCardSurface() {
+        val frame = findViewById<View>(R.id.flashcard) ?: return
+        val style = appearance
+        // Insets are content padding for coordinate compatibility. Keep the rounded surface
+        // inside that same safe area, with the page visible beneath system bars.
+        val padding = Rect(frame.paddingLeft, frame.paddingTop, frame.paddingRight, frame.paddingBottom)
+        frame.background =
+            InsetDrawable(
+                style.rounded(style.surface(cardPalette.state.index), radius = 24),
+                padding.left,
+                padding.top,
+                padding.right,
+                padding.bottom,
+            )
+        frame.setPadding(padding.left, padding.top, padding.right, padding.bottom)
+        frame.clipToOutline = true
+        // Whiteboard and gesture overlays share the same outer card coordinates.
+        findViewById<View>(R.id.whiteboard)?.apply {
+            outlineProvider =
+                object : ViewOutlineProvider() {
+                    override fun getOutline(
+                        view: View,
+                        outline: Outline,
+                    ) {
+                        outline.setRoundRect(
+                            view.paddingLeft,
+                            view.paddingTop,
+                            view.width - view.paddingRight,
+                            view.height - view.paddingBottom,
+                            24.dp.toPx(this@Reviewer).toFloat(),
+                        )
+                    }
+                }
+            clipToOutline = true
+        }
+    }
+
+    private fun tintReviewerActions(menu: Menu) {
+        for (item in menu.children) {
+            if (isFlagItem(item) || (item.itemId == R.id.action_flag && currentCard?.flag != Flag.NONE)) continue
+            if (actionButtons.findMenuItem(item.itemId)?.isActionButton != true) continue
+            item.icon?.let { icon ->
+                val alpha = icon.alpha
+                icon.mutate().setTint(appearance.text)
+                icon.alpha = alpha
+            }
+            (item.actionView as? ImageView)?.imageTintList = ColorStateList.valueOf(appearance.text)
+        }
+        toolbar.overflowIcon?.setTint(appearance.text)
     }
 
     override fun onPause() {
@@ -289,6 +388,8 @@ open class Reviewer :
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         previousCardId?.let { outState.putLong(STATE_PREVIOUS_CARD_ID, it) }
+        cardPalette.state.cardId?.let { outState.putLong(STATE_PALETTE_CARD, it) }
+        outState.putInt(STATE_PALETTE_INDEX, cardPalette.state.index)
     }
 
     protected val flagToDisplay: Flag
@@ -303,6 +404,18 @@ open class Reviewer :
     override fun recreateWebView() {
         super.recreateWebView()
         setRenderWorkaround(this)
+        applyCardSurface()
+        // Frame recovery inflates a new container: restore its inset listener as well.
+        if (::micToolBarLayer.isInitialized) {
+            // The freshly inflated frame has no runtime ABOVE/BELOW rules. The whiteboard
+            // retained those rules and the same outer margins, so use its coordinate frame.
+            findViewById<View>(R.id.flashcard).layoutParams =
+                RelativeLayout.LayoutParams(
+                    findViewById<View>(R.id.whiteboard).layoutParams as RelativeLayout.LayoutParams,
+                )
+            setupEdgeToEdge()
+            ViewCompat.requestApplyInsets(findViewById(R.id.flashcard))
+        }
     }
 
     @NeedsTest("is hidden if marked is on app bar")
@@ -335,6 +448,7 @@ open class Reviewer :
             return
         }
         cardMarker!!.displayMark(shouldDisplayMark())
+        findViewById<ImageView>(R.id.mark_icon).imageTintList = ColorStateList.valueOf(appearance.text)
     }
 
     protected open fun onFlag(
@@ -381,9 +495,9 @@ open class Reviewer :
 
     override fun getContentViewAttr(fullscreenMode: FullScreenMode): Int =
         when (fullscreenMode) {
-            FullScreenMode.BUTTONS_ONLY -> R.layout.activity_reviewer_fullscreen
-            FullScreenMode.FULLSCREEN_ALL_GONE -> R.layout.activity_reviewer_fullscreen_noanswers
-            FullScreenMode.BUTTONS_AND_MENU -> R.layout.activity_reviewer
+            FullScreenMode.BUTTONS_ONLY -> R.layout.activity_reviewer_calm_fullscreen
+            FullScreenMode.FULLSCREEN_ALL_GONE -> R.layout.activity_reviewer_calm_fullscreen_noanswers
+            FullScreenMode.BUTTONS_AND_MENU -> R.layout.activity_reviewer_calm
         }
 
     // insets are handled manually: see setupEdgeToEdge()
@@ -398,31 +512,8 @@ open class Reviewer :
         val answerButtonsAtBottom = answerButtonsPosition == "bottom"
         val immersive = fullscreenMode.isFullScreenReview()
         enableEdgeToEdge(
-            // the status bar sits over the app bar, which is dark in every theme except E-Ink
-            statusBarStyle =
-                SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) {
-                    currentTheme != DayTheme.EINK
-                },
-            navigationBarStyle =
-                if (answerButtonsAtBottom) {
-                    // The answer area is `showAnswerColor` (dark) in every theme.
-                    SystemBarStyle.dark(Color.TRANSPARENT)
-                } else if (immersive) {
-                    // use a translucent scrim if there are no answer buttons
-                    // auto() draws nothing over gesture navigation, so use dark/light.
-                    if (Themes.isNightTheme) {
-                        SystemBarStyle.dark(EDGE_TO_EDGE_DARK_SCRIM)
-                    } else {
-                        SystemBarStyle.light(EDGE_TO_EDGE_LIGHT_SCRIM, EDGE_TO_EDGE_DARK_SCRIM)
-                    }
-                } else {
-                    // the navigation bar sits over an empty window-background strip below the
-                    // card. The dark scrim is only used below API 26, where light navigation
-                    // icons are unsupported
-                    SystemBarStyle.auto(Color.TRANSPARENT, EDGE_TO_EDGE_DARK_SCRIM) {
-                        Themes.isNightTheme
-                    }
-                },
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { Themes.isNightTheme },
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, EDGE_TO_EDGE_DARK_SCRIM) { Themes.isNightTheme },
         )
 
         // systemBars handles the 3-button nav bar
@@ -486,6 +577,8 @@ open class Reviewer :
                     right = basePadding + bars.right,
                     bottom = bottom?.invoke(insets) ?: v.paddingBottom,
                 )
+                if (v.id == R.id.flashcard) applyCardSurface()
+                v.invalidateOutline()
                 insets
             }
         }
@@ -493,18 +586,12 @@ open class Reviewer :
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.toolbar_container)) { container, insets ->
             val bars = insets.bars()
             container.updatePadding(left = bars.left, top = bars.top, right = bars.right)
-            if (answerButtonsAtBottom && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // SystemBarStyle.dark suits a bottom bar over the dark answer area, but a
-                // side bar sits over the window background, where light icons would be
-                // unreadable in day themes: have the system draw its contrasting scrim there
-                val nav = insets.getInsets(navigationBars())
-                window.isNavigationBarContrastEnforced = nav.left > 0 || nav.right > 0
-            }
+
             insets
         }
         findViewById<View>(R.id.top_bar).also { topBar ->
             // in BUTTONS_ONLY, the counts bar sits at the top of the window
-            val baseTopPadding = topBar.paddingTop
+            val baseTopPadding = 4.dp.toPx(this)
             // top padding is added to stop the counts appearing inside rounded corners
             // TODO: left padding could be used; but this screen is deprecated
             val topBarTop: (WindowInsetsCompat) -> Int = {
@@ -512,7 +599,7 @@ open class Reviewer :
             }
             clearInsets(
                 topBar,
-                basePadding = resources.getDimensionPixelSize(CommonR.dimen.side_margin),
+                basePadding = resources.getDimensionPixelSize(R.dimen.reviewer_card_margin),
                 top = if (fullscreenMode == FullScreenMode.BUTTONS_ONLY) topBarTop else null,
             )
         }
@@ -533,14 +620,15 @@ open class Reviewer :
         clearInsets(findViewById(R.id.flashcard), top = contentTop, bottom = cardBottom)
         // Touches are forwarded to the WebView in the touch layer's coordinates.
         // So the layer insets need to match the WebView
+        val cardMargin = resources.getDimensionPixelSize(R.dimen.reviewer_card_margin)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.touch_layer)) { view, insets ->
             val bars = insets.bars()
             view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
                 updateMargins(
-                    left = bars.left,
-                    top = contentTop?.invoke(insets) ?: 0,
-                    right = bars.right,
-                    bottom = cardBottom(insets),
+                    left = cardMargin + bars.left,
+                    top = 8.dp.toPx(this@Reviewer) + (contentTop?.invoke(insets) ?: 0),
+                    right = cardMargin + bars.right,
+                    bottom = 8.dp.toPx(this@Reviewer) + cardBottom(insets),
                 )
             }
             insets
@@ -555,17 +643,16 @@ open class Reviewer :
         }
 
         findViewById<View>(R.id.answer_field).also { answerField ->
-            clearInsets(answerField, basePadding = answerField.paddingLeft)
+            clearInsets(answerField, basePadding = answerFieldBasePadding)
         }
 
         val answerArea = findViewById<ViewGroup>(R.id.answer_options_layout)
-        answerArea.setBackgroundColor(MaterialColors.getColor(this, CommonR.attr.showAnswerColor, 0))
-        // The bottom inset is painted showAnswerColor by the background, extending the
-        // answer area's color underneath the navigation bar - or, in immersive review,
+        answerArea.setBackgroundColor(appearance.page)
+        // The page background continues underneath the navigation bar - or, in immersive review,
         // down to the screen edge
         val answerAreaBottomHeld =
             if (immersive) resetInsetsWhenFadeEnds(answerArea, answerAreaBottom) else answerAreaBottom
-        clearInsets(answerArea, bottom = answerAreaBottomHeld)
+        clearInsets(answerArea, basePadding = cardMargin, bottom = answerAreaBottomHeld)
         extendAnswerButtonsIntoInsets(answerArea)
 
         syncControlsWithSystemBars()
@@ -620,8 +707,7 @@ open class Reviewer :
 
     /**
      * Allows a user to tap the inset below 'show answer' to flip or answer a card.
-     * The inset is the same color as 'show answer', so it looks to be an extension
-     * of the button.
+     * Keeps edge taps reachable through the page-colored dock padding and button margins.
      */
     private fun extendAnswerButtonsIntoInsets(answerArea: ViewGroup) {
         val buttons =
@@ -1383,7 +1469,9 @@ open class Reviewer :
         }
 
         increaseHorizontalPaddingOfOverflowMenuIcons(menu)
-        tintOverflowMenuIcons(menu, skipIf = { isFlagItem(it) })
+        tintOverflowMenuIcons(menu, skipIf = { isFlagItem(it) || it.itemId == R.id.action_flag })
+        tintReviewerActions(menu)
+        toolbar.post { tintReviewerActions(menu) }
 
         return super.onCreateOptionsMenu(menu)
     }
@@ -1454,6 +1542,7 @@ open class Reviewer :
         easeButton3!!.setup(background[2], textColor[2], CommonString.ease_button_good)
         easeButton4!!.setVisibility(View.VISIBLE)
         easeButton3!!.requestFocus()
+        decorateAnswerControls()
 
         // Show next review time
         if (shouldShowNextReviewTime()) {
@@ -1487,6 +1576,10 @@ open class Reviewer :
     override fun updateActionBar() {
         super.updateActionBar()
         updateScreenCounts()
+        supportActionBar?.title = getString(com.ichi2.anki.api.R.string.reviewer_title)
+        currentCard?.let { card ->
+            findViewById<TextView>(R.id.reviewer_deck_name).text = getColUnsafe.decks.name(card.did)
+        }
     }
 
     private fun updateWhiteboardEditorPosition() {
@@ -1546,6 +1639,7 @@ open class Reviewer :
     }
 
     override fun fillFlashcard() {
+        applyCardSurface()
         super.fillFlashcard()
         if (!isDisplayingAnswer && showWhiteboard && whiteboard != null) {
             whiteboard!!.clear()
@@ -1571,6 +1665,7 @@ open class Reviewer :
 
         currentCard = state?.topCard
         queueState = state
+        currentCard?.let { cardPalette.onCard(it.id) }
     }
 
     /**
@@ -1686,11 +1781,24 @@ open class Reviewer :
     }
 
     override fun initLayout() {
+        // Fixed-height containers still grow for large fonts. Scaling respects this minimum.
+        for (id in answerControlIds) {
+            val control = findViewById<ViewGroup>(id)
+            val textHeight =
+                control.children.filterIsInstance<TextView>().sumOf {
+                    it.lineHeight + it.compoundPaddingTop +
+                        it.compoundPaddingBottom
+                }
+            control.minimumHeight = maxOf(48.dp.toPx(this), textHeight + 16.dp.toPx(this))
+            control.layoutParams.height = maxOf(control.layoutParams.height, control.minimumHeight)
+        }
         super.initLayout()
+        decorateAnswerControls()
         if (!showRemainingCardCount) {
             textBarNew.visibility = View.GONE
             textBarLearn.visibility = View.GONE
             textBarReview.visibility = View.GONE
+            findViewById<View>(R.id.reviewer_counts).visibility = View.GONE
         }
 
         // can't move this into onCreate due to mTopBarLayout
@@ -1706,6 +1814,7 @@ open class Reviewer :
             textBarNew.visibility = visible
             textBarLearn.visibility = visible
             textBarReview.visibility = visible
+            findViewById<View>(R.id.reviewer_counts).visibility = visible
         }
     }
 
@@ -1718,6 +1827,7 @@ open class Reviewer :
             textBarNew.visibility = View.VISIBLE
             textBarLearn.visibility = View.VISIBLE
             textBarReview.visibility = View.VISIBLE
+            findViewById<View>(R.id.reviewer_counts).visibility = View.VISIBLE
         }
     }
 
@@ -2145,6 +2255,16 @@ open class Reviewer :
          */
         const val EXTRA_DECK_ID = "deckId"
 
+        private const val STATE_PALETTE_CARD = "reviewer_palette_card"
+        private const val STATE_PALETTE_INDEX = "reviewer_palette_index"
+        private val answerControlIds =
+            intArrayOf(
+                R.id.flashcard_layout_ease1,
+                R.id.flashcard_layout_ease2,
+                R.id.flashcard_layout_ease3,
+                R.id.flashcard_layout_ease4,
+                R.id.flashcard_layout_flip,
+            )
         private const val STATE_PREVIOUS_CARD_ID = "key_previous_card_id"
 
         private const val REQUEST_AUDIO_PERMISSION = 0
@@ -2152,7 +2272,6 @@ open class Reviewer :
 
         // the default scrims of androidx.activity.EdgeToEdge, which it keeps private.
         // These are lazy for unit tests
-        private val EDGE_TO_EDGE_LIGHT_SCRIM by lazy { Color.argb(0xe6, 0xff, 0xff, 0xff) }
         private val EDGE_TO_EDGE_DARK_SCRIM by lazy { Color.argb(0x80, 0x1b, 0x1b, 0x1b) }
 
         /**
@@ -2232,8 +2351,10 @@ private fun ViewGroup.touchBoundsOf(button: View): Rect {
     val bounds = Rect()
     button.getDrawingRect(bounds)
     offsetDescendantRectToMyCoords(button, bounds)
-    if (bounds.left <= paddingLeft) bounds.left = 0
-    if (bounds.right >= width - paddingRight) bounds.right = width
-    if (bounds.bottom >= height - paddingBottom) bounds.bottom = height
+    val margins = button.layoutParams as? ViewGroup.MarginLayoutParams
+    if (bounds.top - (margins?.topMargin ?: 0) <= paddingTop) bounds.top = 0
+    if (bounds.left - (margins?.leftMargin ?: 0) <= paddingLeft) bounds.left = 0
+    if (bounds.right + (margins?.rightMargin ?: 0) >= width - paddingRight) bounds.right = width
+    if (bounds.bottom + (margins?.bottomMargin ?: 0) >= height - paddingBottom) bounds.bottom = height
     return bounds
 }

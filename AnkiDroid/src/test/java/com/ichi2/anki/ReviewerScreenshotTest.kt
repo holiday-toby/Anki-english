@@ -165,8 +165,11 @@ class ReviewerScreenshotTest : ScreenshotTest() {
                 text = "WebView (not rendered)"
                 textSize = 24f
                 gravity = Gravity.CENTER
-                setTextColor(Color.rgb(0x21, 0x21, 0x21))
-                setBackgroundColor(Color.rgb(0xFF, 0xF8, 0xE1))
+                setTextColor(
+                    com.ichi2.anki.reviewer
+                        .ReviewerAppearance(this@showCardPlaceholder)
+                        .text,
+                )
             },
         )
     }

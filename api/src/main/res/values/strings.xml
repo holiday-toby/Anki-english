@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">ProviderAPI</string>
     <string name="starter_deck_install_failed">Could not install the starter vocabulary deck. You can try again.</string>
+    <string name="reviewer_title">Review</string>
+    <string name="reviewer_queue_new">New</string>
+    <string name="reviewer_queue_learning">Learning</string>
+    <string name="reviewer_queue_review">Due</string>
 </resources>

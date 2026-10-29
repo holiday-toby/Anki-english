@@ -48,7 +48,7 @@ class EaseButton(
 
     fun setButtonScale(scale: Int) {
         val params = layout.layoutParams
-        params.height = params.height * scale / 100
+        params.height = maxOf(params.height * scale / 100, layout.minimumHeight)
     }
 
     fun setVisibility(visibility: Int) {

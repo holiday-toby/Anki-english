@@ -16,6 +16,7 @@ class CardAppearance(
     private val imageZoom: Int,
     private val centerVertically: Boolean,
     private val fontScale: Float,
+    private val reviewerEink: Boolean = false,
 ) {
     /** Below could be in a better abstraction.  */
     fun appendCssStyle(style: StringBuilder) {
@@ -38,6 +39,7 @@ class CardAppearance(
     @CheckResult
     fun getCssClasses(): String {
         val cardClass = StringBuilder()
+        if (reviewerEink && currentTheme == DayTheme.EINK) cardClass.append(" reviewer-eink")
         if (centerVertically) {
             cardClass.append(" vertically_centered")
         }
@@ -75,11 +77,12 @@ class CardAppearance(
             customFonts: ReviewerCustomFonts,
             preferences: SharedPreferences,
             fontScale: Float,
+            reviewerEink: Boolean = false,
         ): CardAppearance {
             val cardZoom = preferences.getInt("cardZoom", 100)
             val imageZoom = preferences.getInt("imageZoom", 100)
             val centerVertically = preferences.getBoolean("centerVertically", false)
-            return CardAppearance(customFonts, cardZoom, imageZoom, centerVertically, fontScale)
+            return CardAppearance(customFonts, cardZoom, imageZoom, centerVertically, fontScale, reviewerEink)
         }
 
         fun fixBoldStyle(content: String): String {

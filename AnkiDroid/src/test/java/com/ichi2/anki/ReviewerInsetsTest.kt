@@ -23,7 +23,6 @@ import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.equalTo
 import org.junit.Test
 import org.junit.runner.RunWith
-import com.ichi2.anki.common.android.R as CommonR
 
 /**
  * Edge-to-edge inset handling for the legacy [Reviewer].
@@ -73,7 +72,7 @@ class ReviewerInsetsTest : RobolectricTest() {
                 equalTo(48.dp.toPx(targetContext)),
             )
 
-            val sideMargin = targetContext.resources.getDimensionPixelSize(CommonR.dimen.side_margin)
+            val sideMargin = targetContext.resources.getDimensionPixelSize(R.dimen.reviewer_card_margin)
             assertThat(
                 "the counts bar keeps its side margin past the cutout",
                 reviewer.countsBar.paddingLeft,
@@ -359,7 +358,7 @@ class ReviewerInsetsTest : RobolectricTest() {
             assertThat(
                 "the answer area itself is padded past the cutout, so its background spans the full width",
                 reviewer.answerArea.paddingLeft,
-                equalTo(32.dp.toPx(targetContext)),
+                equalTo(32.dp.toPx(targetContext) + reviewer.resources.getDimensionPixelSize(R.dimen.reviewer_card_margin)),
             )
             assertThat(
                 "the bottom area no longer insets the answer area, whose background reaches the screen edge",
@@ -418,9 +417,9 @@ class ReviewerInsetsTest : RobolectricTest() {
                 equalTo(0),
             )
             assertThat(
-                "the card content starts exactly one cutout-height from the window top",
+                "the card content starts one cutout-height plus its outer margin from the window top",
                 reviewer.cardContainer.topInWindow + reviewer.cardContainer.paddingTop,
-                equalTo(32.dp.toPx(targetContext)),
+                equalTo(40.dp.toPx(targetContext)),
             )
         }
     }
@@ -504,7 +503,7 @@ class ReviewerInsetsTest : RobolectricTest() {
             assertThat(
                 "the answer area clears the cutout",
                 reviewer.answerArea.paddingLeft,
-                equalTo(24.dp.toPx(targetContext)),
+                equalTo(24.dp.toPx(targetContext) + reviewer.resources.getDimensionPixelSize(R.dimen.reviewer_card_margin)),
             )
             // tap inside the cutout strip, level with 'Show answer'
             reviewer.answerArea.tap(x = 1f, y = 1f)
@@ -525,7 +524,7 @@ class ReviewerInsetsTest : RobolectricTest() {
             assertThat(
                 "the answer area clears the cutout",
                 reviewer.answerArea.paddingLeft,
-                equalTo(24.dp.toPx(targetContext)),
+                equalTo(24.dp.toPx(targetContext) + reviewer.resources.getDimensionPixelSize(R.dimen.reviewer_card_margin)),
             )
             reviewer.answerArea.tap(x = 1f, y = 1f)
             advanceRobolectricLooper()
@@ -549,7 +548,7 @@ class ReviewerInsetsTest : RobolectricTest() {
 
             val hardBounds = reviewer.boundsInAnswerArea(R.id.flashcard_layout_ease2)
             val againBounds = reviewer.boundsInAnswerArea(R.id.flashcard_layout_ease1)
-            assertThat("'Hard' is laid out above 'Again'", hardBounds.bottom, equalTo(againBounds.top))
+            assertThat("'Hard' is laid out above 'Again'", hardBounds.bottom, equalTo(againBounds.top - 8.dp.toPx(targetContext)))
 
             // press, without releasing, the band below 'Again'
             reviewer.answerArea.touch(MotionEvent.ACTION_DOWN, x = againBounds.exactCenterX(), y = reviewer.answerArea.height - 1f)

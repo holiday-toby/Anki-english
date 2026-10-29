@@ -597,7 +597,7 @@ abstract class AbstractFlashcardViewer :
         registerReceiver()
         restoreCollectionPreferences(col)
         initLayout()
-        cardRenderContext = createInstance(this, col, typeAnswer!!)
+        cardRenderContext = createInstance(this, col, typeAnswer!!, reviewerEink = useReviewerEinkAppearance)
 
         // Initialize text-to-speech. This is an asynchronous operation.
         tts.initialize(this, ReadTextListener())
@@ -889,6 +889,8 @@ abstract class AbstractFlashcardViewer :
         }
     }
 
+    protected open val useReviewerEinkAppearance: Boolean = false
+
     // Set the content view to the one provided and initialize accessors.
     protected open fun initLayout() {
         topBarLayout = findViewById(R.id.top_bar)
@@ -981,7 +983,7 @@ abstract class AbstractFlashcardViewer :
         }
         if (!buttonHeightSet && relativeButtonSize != 100) {
             val params = flipCardLayout!!.layoutParams
-            params.height = params.height * relativeButtonSize / 100
+            params.height = maxOf(params.height * relativeButtonSize / 100, flipCardLayout!!.minimumHeight)
             easeButton1!!.setButtonScale(relativeButtonSize)
             easeButton2!!.setButtonScale(relativeButtonSize)
             easeButton3!!.setButtonScale(relativeButtonSize)
