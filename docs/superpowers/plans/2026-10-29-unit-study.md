@@ -8,6 +8,8 @@
 
 **Tech Stack:** Existing Kotlin/Android fragments, Material views, coroutines, Anki protobuf backend, Robolectric/JUnit, Gradle offline build, ADB for the authorized Android phone.
 
+**Delivery status:** Delivered under the user-revised scope. The phone has `a331980`; final source/APK `a3f5a1e` additionally fixes direct Reviewer startup notification ordering and was not reinstalled. The user ended remaining physical acceptance/comparison, so those unchecked steps are canceled rather than pending authorization. No more phone operations are scheduled.
+
 ## Global Constraints
 
 - Work in `/private/tmp/Anki-Android-default-shanghai` on `feature/shanghai-vocabulary`; preserve prior features and existing local conventions.
@@ -62,7 +64,7 @@ internal class UnitStudyService {
     suspend fun start(sourceDeckId: DeckId, unitNumber: Int): DeckId
     suspend fun resume(sourceDeckId: DeckId): DeckId
     suspend fun finish(sourceDeckId: DeckId)
-    suspend fun prepareNormalStudy(deckId: DeckId)
+    suspend fun prepareNormalStudy(deckId: DeckId, handler: Any? = null)
 }
 ```
 
@@ -173,7 +175,7 @@ git commit -m "feat: select and resume vocabulary units from study screens"
 
 ## Task 3: Build, authorized device validation and public record
 
-**2026-10-29 范围调整：** 用户在成功安装 `a331980` 后明确选择结束手机检查、使用当前安装版本。Task 3 已完成实际基线、原生完整性检查、构建及安装哈希验证；未完成的物理验收和用户新增学习之后的最终数据比较不标记完成，不继续手机操作。用户确认自己学习了 Unit 25，所有记录和活动会话保留，未回滚或清理。私有备份待控制任务最终审查及清理授权；最终代码审查仍待控制任务记录。
+**2026-10-29 范围调整：** 用户在成功安装 `a331980` 后明确选择结束手机检查、使用当前安装版本。Task 3 已完成实际基线、原生完整性检查、构建及安装哈希验证；未完成的物理验收和用户新增学习之后的最终数据比较不标记完成，不继续手机操作。用户确认自己学习了 Unit 25，未回滚记录或清理手机会话。私有临时材料已在证据审查后按授权清理。最终代码审查的启动通知问题已通过 `a3f5a1e`、真实恢复宿主回归及限定复审解决，新包已构建，未再次安装。
 
 **Files:**
 - Create `docs/superpowers/reports/2026-10-29-unit-study-validation.md`.
@@ -193,7 +195,7 @@ git commit -m "feat: select and resume vocabulary units from study screens"
 
 Check ARM64 APK structure, assets and hash. If incremental ZIP holes recur, preserve test artifacts and use bounded module clean/assemble rather than deleting unrelated files.
 
-- [ ] **Step 3: Update install and non-grading acceptance.**
+- [ ] **Step 3: Update install and non-grading acceptance — remaining acceptance canceled by user; installation itself passed.**
 
 ```sh
 adb -s fe32f76 install -r AnkiDroid/build/outputs/apk/full/debug/AnkiDroid-full-arm64-v8a-debug.apk
@@ -201,6 +203,6 @@ adb -s fe32f76 install -r AnkiDroid/build/outputs/apk/full/debug/AnkiDroid-full-
 
 Verify installed base.apk hash equals artifact. Open deck menu, select an eligible Unit, check counts, enter Reviewer, verify shown Unit, flip/play without grading, return and resume, switch to another eligible Unit, end/All Units. Inspect actual current UI before tapping; never score a real card. Test at least one ordinary-source return path and verify no owned borrowed cards remain. Keep source selected and ordinary limits unchanged at finish. Phone audio command/visual playback is not audible-verification evidence; distinguish explicitly.
 
-- [ ] **Step 4: Compare final data and document limits.** Capture consistent after-state. Require original note/card IDs, fields/tags/media and revlog rows/counts preserved; no scheduling change for ungraded phone check. Explain any backend administrative mod/usn changes rather than claiming byte equality. Assert no cards left borrowed by this test. If unexpected reviews appear, stop mutations and ask user before modifying records. Write exact tested commands/results, APK/runtime commit/hash, phone checks and remaining unverified behavior to public report without personal vocabulary/history contents. Commit report. Remove only this task's private collection backup after preservation established; keep reviewable nonprivate screenshots/logs.
+- [ ] **Step 4: Compare final data and document limits — final comparison canceled by user; limits documented and private materials cleaned with authorization.** Capture consistent after-state. Require original note/card IDs, fields/tags/media and revlog rows/counts preserved; no scheduling change for ungraded phone check. Explain any backend administrative mod/usn changes rather than claiming byte equality. Assert no cards left borrowed by this test. If unexpected reviews appear, stop mutations and ask user before modifying records. Write exact tested commands/results, APK/runtime commit/hash, phone checks and remaining unverified behavior to public report without personal vocabulary/history contents. Commit report. Remove only this task's private collection backup after preservation established; keep reviewable nonprivate screenshots/logs.
 
-- [ ] **Step 5: Final review handoff.** Controller runs broad final review of this feature from `37ded128` (prior whole-branch review already completed; prior features are regression context), handles one fix wave/scoped rereview if required, records result publicly, deletes this plan's SDD scratch only, and leaves branch/worktree intact.
+- [x] **Step 5: Final review handoff.** Controller runs broad final review of this feature from `37ded128` (prior whole-branch review already completed; prior features are regression context), handles one fix wave/scoped rereview if required, records result publicly, deletes this plan's SDD scratch only, and leaves branch/worktree intact.
