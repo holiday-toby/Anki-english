@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
@@ -190,52 +191,77 @@ class UnitStudyActivityTest : RobolectricTest() {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "zh-rCN-w640dp-h280dp-land-mdpi")
-    fun `short full window keeps path action inside system insets at double font`() =
-        runTest {
-            RuntimeEnvironment.setFontScale(2f)
-            try {
-                val source = source(4)
-                val controller =
-                    Robolectric
-                        .buildActivity(
-                            UnitStudyActivity::class.java,
-                            UnitStudyActivity.intent(targetContext, source),
-                        ).setup()
-                saveControllerForCleanup(controller)
-                advanceUntilIdle()
-                advanceRobolectricLooper()
-                val host = controller.get()
-                val root = host.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
-                val safe = Insets.of(16, 24, 16, 24)
-                val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.systemBars(), safe).build()
-                for (width in listOf(640, 320)) {
-                    ViewCompat.dispatchApplyWindowInsets(root, insets)
-                    root.layoutAt(width, 280)
-                    assertEquals(host.px(24), root.paddingBottom)
-                    val button = root.findViewById<View>(R.id.unit_path_start)
-                    val visible = Rect()
-                    assertTrue(button.getLocalVisibleRect(visible))
-                    assertEquals(button.height, visible.height(), "Start button is clipped in the full window")
-                    assertTrue(button.height >= host.px(56))
-                    val bounds = Rect(0, 0, button.width, button.height)
-                    root.offsetDescendantRectToMyCoords(button, bounds)
-                    assertTrue(
-                        Rect(
-                            root.paddingLeft,
-                            root.paddingTop,
-                            root.width - root.paddingRight,
-                            root.height - root.paddingBottom,
-                        ).contains(bounds),
-                    )
-                    val list = root.findViewById<View>(R.id.unit_path_list)
-                    assertTrue(list.height >= host.px(48), "The path list measured ${list.height}px at width ${width}dp")
+    fun `short full window keeps path action inside system insets at double font`() = verifyShortPath(started = false, english = false)
 
-                    capture(root, if (width == 640) "unit-path-short-200" else "unit-path-short-narrow-200")
-                }
-            } finally {
-                RuntimeEnvironment.setFontScale(1f)
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h280dp-land-mdpi")
+    fun `short English path displays the whole Start studying label at double font`() = verifyShortPath(started = false, english = true)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h280dp-land-mdpi")
+    fun `short English path displays the whole Continue studying label at double font`() = verifyShortPath(started = true, english = true)
+
+    private fun verifyShortPath(
+        started: Boolean,
+        english: Boolean,
+    ) = runTest {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            val source = source(4)
+            if (started) UnitStudyService().start(source, 1)
+            val controller =
+                Robolectric
+                    .buildActivity(
+                        UnitStudyActivity::class.java,
+                        UnitStudyActivity.intent(targetContext, source),
+                    ).setup()
+            saveControllerForCleanup(controller)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val host = controller.get()
+            val root = host.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+            val safe = Insets.of(16, 24, 16, 24)
+            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.systemBars(), safe).build()
+            val widths = if (english) listOf(320) else listOf(640, 320)
+            for (width in widths) {
+                ViewCompat.dispatchApplyWindowInsets(root, insets)
+                root.layoutAt(width, 280)
+                assertEquals(host.px(24), root.paddingBottom)
+                val button = root.findViewById<TextView>(R.id.unit_path_start)
+                if (english) assertEquals(if (started) "Continue studying" else "Start studying", button.text.toString())
+                assertFullLabelFits(button)
+                val visible = Rect()
+                assertTrue(button.getLocalVisibleRect(visible))
+                assertEquals(button.height, visible.height(), "Start button is clipped in the full window")
+                assertTrue(button.height >= host.px(56))
+                val bounds = Rect(0, 0, button.width, button.height)
+                root.offsetDescendantRectToMyCoords(button, bounds)
+                assertTrue(
+                    Rect(
+                        root.paddingLeft,
+                        root.paddingTop,
+                        root.width - root.paddingRight,
+                        root.height - root.paddingBottom,
+                    ).contains(bounds),
+                )
+                val list = root.findViewById<View>(R.id.unit_path_list)
+                assertTrue(list.height >= host.px(48), "The path list measured ${list.height}px at width ${width}dp")
+
+                val filename =
+                    when {
+                        english && started -> "unit-path-english-continue-short-200"
+                        english -> "unit-path-english-start-short-200"
+                        width == 640 -> "unit-path-short-200"
+                        else -> "unit-path-short-narrow-200"
+                    }
+                capture(root, filename)
             }
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
         }
+    }
 
     @Test
     fun `fresh path restores the last draft for this source without starting a session`() =
@@ -417,6 +443,26 @@ class UnitStudyActivityTest : RobolectricTest() {
             View.MeasureSpec.makeMeasureSpec(context.px(height), View.MeasureSpec.EXACTLY),
         )
         layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    private fun assertFullLabelFits(button: TextView) {
+        assertEquals(2f, button.resources.configuration.fontScale)
+        val expectedSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 18f, button.resources.displayMetrics)
+        assertEquals(expectedSize, button.textSize, .1f)
+        val node = button.createAccessibilityNodeInfo()
+        assertEquals(button.text.toString(), (node.contentDescription ?: node.text).toString())
+        val layout = assertNotNull(button.layout)
+        val last = layout.lineCount - 1
+        val available = button.height - button.compoundPaddingTop - button.compoundPaddingBottom
+        assertEquals(button.text.length, layout.getLineEnd(last))
+        for (line in 0..last) {
+            assertEquals(0, layout.getEllipsisCount(line))
+            assertTrue(layout.getLineWidth(line) <= layout.width, "Line ${line + 1} overflows its content width")
+        }
+        assertTrue(
+            layout.getLineBottom(last) <= available,
+            "${button.text}: ${layout.lineCount} lines end at ${layout.getLineBottom(last)}px in ${available}px of content height",
+        )
     }
 
     private fun assertVisibleInside(

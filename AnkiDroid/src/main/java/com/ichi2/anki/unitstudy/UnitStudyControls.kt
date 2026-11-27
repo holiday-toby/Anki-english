@@ -67,6 +67,8 @@ internal class UnitStudyFooter(
     private val primary = MaterialButton(context)
     private val detailsScroll = ScrollView(context)
     private val defaultActionPadding = primary.paddingStart
+    private val actionPaddingTop: Int
+    private val actionPaddingBottom: Int
     private val resume = button { model.resumeInScope() }
     private val finish = button { model.finishInScope() }
     private val retry = button(retryLoad)
@@ -103,6 +105,8 @@ internal class UnitStudyFooter(
             setTypeface(typeface, Typeface.BOLD)
             setOnClickListener { if (resumeSelected) model.resumeInScope() else model.startInScope() }
         }
+        actionPaddingTop = primary.paddingTop
+        actionPaddingBottom = primary.paddingBottom
         addView(primary, LayoutParams(-1, -2).apply { topMargin = context.px(6) })
         finish.setText(R.string.unit_study_finish)
         retry.setText(R.string.unit_study_retry)
@@ -122,7 +126,9 @@ internal class UnitStudyFooter(
                 LayoutParams(-1, -2).apply { topMargin = context.px(6) }
             }
         val horizontal = if (row) context.px(2) else defaultActionPadding
-        primary.setPaddingRelative(horizontal, primary.paddingTop, horizontal, primary.paddingBottom)
+        // In a short row, reserve the vertical budget for the scaled text and its native font metrics.
+        setPaddingRelative(paddingStart, if (row) 0 else context.px(8), paddingEnd, if (row) 0 else context.px(6))
+        primary.setPaddingRelative(horizontal, if (row) 0 else actionPaddingTop, horizontal, if (row) 0 else actionPaddingBottom)
     }
 
     private fun button(action: () -> Unit) =
