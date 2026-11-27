@@ -213,6 +213,59 @@ class UnitStudyViewModelTest : RobolectricTest() {
         }
 
     @Test
+    fun `review marker survives until collection validation completes`() =
+        runTest {
+            val source = source()
+            val saved = SavedStateHandle()
+            val model = UnitStudyViewModel(saved)
+            model.load(source)
+            model.start()
+            model.rememberReviewer(assertNotNull(model.takeResult()))
+            withBlockedCollectionQueue { release ->
+                val callback = launch { model.reviewerReturned(source) }
+                advanceUntilIdle()
+                assertNotNull(saved.get<android.os.Bundle>("reviewing"), "Reviewer identity must remain available across cancellation")
+                assertTrue(model.ui.value.awaitingReturn)
+                release()
+                callback.join()
+                withCol { Unit }
+                advanceRobolectricLooperUntil {
+                    advanceUntilIdle()
+                    !model.ui.value.loading && !model.ui.value.awaitingReturn
+                }
+            }
+        }
+
+    @Test
+    fun `retry after a locked collection validates the acknowledged return before enabling study`() =
+        runTest {
+            val source = source()
+            val saved = SavedStateHandle()
+            val model = UnitStudyViewModel(saved)
+            model.load(source)
+            model.start()
+            model.rememberReviewer(assertNotNull(model.takeResult()))
+            val previous = CollectionManager.emulatedOpenFailure
+            try {
+                CollectionManager.emulatedOpenFailure = CollectionManager.CollectionOpenFailure.LOCKED
+                model.reviewerReturned(source)
+                advanceUntilIdle()
+                assertTrue(model.ui.value.failed)
+                assertTrue(model.ui.value.awaitingReturn)
+                model.start()
+                assertNull(model.takeResult())
+            } finally {
+                CollectionManager.emulatedOpenFailure = previous
+            }
+            model.load(source)
+            advanceUntilIdle()
+            assertFalse(model.ui.value.awaitingReturn)
+            assertFalse(model.ui.value.failed)
+            model.start()
+            assertNotNull(model.takeResult())
+        }
+
+    @Test
     fun `a real return after the collection was replaced cannot rearm a study launch`() =
         runTest {
             val source = source()

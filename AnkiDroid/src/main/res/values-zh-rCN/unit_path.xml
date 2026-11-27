@@ -11,4 +11,5 @@
     <string name="unit_path_current">%1$s · %2$s</string>
     <string name="unit_path_counts">%1$s · %2$s</string>
     <string name="unit_path_units">%1$s · 共 %2$d 个单元</string>
+    <string name="unit_path_due_legend">● 有到期　 ✓ 当前选择</string>
 </resources>

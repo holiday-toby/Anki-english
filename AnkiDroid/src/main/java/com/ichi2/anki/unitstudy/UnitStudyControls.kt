@@ -11,6 +11,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.isVisible
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.ichi2.anki.R
 import com.ichi2.anki.common.utils.dp
@@ -55,7 +56,7 @@ internal fun MaterialButton.unitStyle(
 internal class UnitStudyFooter(
     context: Context,
     private val colors: BotanicalColors,
-    showNotice: Boolean,
+    private val showNotice: Boolean,
     private val model: UnitStudyViewModel,
     retryLoad: () -> Unit,
 ) : LinearLayout(context) {
@@ -64,6 +65,8 @@ internal class UnitStudyFooter(
     private val status = context.unitText(14f, colors.secondary)
     private val secondary = LinearLayout(context).apply { orientation = VERTICAL }
     private val primary = MaterialButton(context)
+    private val detailsScroll = ScrollView(context)
+    private val defaultActionPadding = primary.paddingStart
     private val resume = button { model.resumeInScope() }
     private val finish = button { model.finishInScope() }
     private val retry = button(retryLoad)
@@ -90,7 +93,8 @@ internal class UnitStudyFooter(
                 addView(secondary)
             }
         status.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        addView(ScrollView(context).apply { addView(details) }, LayoutParams(-1, -2, 1f))
+        detailsScroll.addView(details)
+        addView(detailsScroll, LayoutParams(-1, -2, 1f))
         primary.apply {
             id = R.id.unit_path_start
             unitStyle(colors, colors.accent, colors.onAccent, colors.outline)
@@ -102,6 +106,23 @@ internal class UnitStudyFooter(
         addView(primary, LayoutParams(-1, -2).apply { topMargin = context.px(6) })
         finish.setText(R.string.unit_study_finish)
         retry.setText(R.string.unit_study_retry)
+    }
+
+    fun fitPathFooter(compact: Boolean) {
+        val row = compact && !showNotice
+        val direction = if (row) HORIZONTAL else VERTICAL
+        if (orientation == direction) return
+        orientation = direction
+        gravity = if (row) android.view.Gravity.CENTER_VERTICAL else android.view.Gravity.NO_GRAVITY
+        detailsScroll.layoutParams = if (row) LayoutParams(0, -1, .43f) else LayoutParams(-1, -2, 1f)
+        primary.layoutParams =
+            if (row) {
+                LayoutParams(0, -2, .57f).apply { marginStart = context.px(4) }
+            } else {
+                LayoutParams(-1, -2).apply { topMargin = context.px(6) }
+            }
+        val horizontal = if (row) context.px(2) else defaultActionPadding
+        primary.setPaddingRelative(horizontal, primary.paddingTop, horizontal, primary.paddingBottom)
     }
 
     private fun button(action: () -> Unit) =
@@ -168,11 +189,115 @@ internal class UnitStudyFooter(
     }
 }
 
+/** Give the study controls priority when system insets, multi-window or large text reduce the usable height. */
+internal class UnitPathLayout(
+    context: Context,
+    private val toolbar: View,
+    private val chooser: MaterialButton,
+    body: View,
+    private val navigation: BottomNavigationView,
+) : LinearLayout(context) {
+    private var headerLimit = Int.MAX_VALUE
+    private var compact = false
+    private var selected: Int? = null
+    private val menuPaddingTop = navigation.itemPaddingTop
+    private val menuPaddingBottom = navigation.itemPaddingBottom
+    private val headerRow = LinearLayout(context)
+    private val header =
+        object : ScrollView(context) {
+            override fun onMeasure(
+                widthMeasureSpec: Int,
+                heightMeasureSpec: Int,
+            ) {
+                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(headerLimit, MeasureSpec.AT_MOST))
+            }
+        }
+
+    init {
+        orientation = VERTICAL
+        headerRow.orientation = VERTICAL
+        headerRow.gravity = android.view.Gravity.CENTER_VERTICAL
+        headerRow.addView(toolbar, LayoutParams(-1, -2))
+        headerRow.addView(chooser, LayoutParams(-1, -2).apply { setMargins(context.px(16), context.px(4), context.px(16), context.px(4)) })
+        header.addView(headerRow)
+        addView(header, LayoutParams(-1, -2))
+        addView(body, LayoutParams(-1, 0, 1f))
+        addView(navigation, LayoutParams(-1, -2))
+    }
+
+    fun setSelectedLabel(number: Int?) {
+        selected = number
+        val title = context.getString(R.string.unit_path_select)
+        val unit = number?.takeIf { it > 0 }?.let { context.getString(R.string.unit_study_unit, it) }
+        val full = unit?.let { context.getString(R.string.unit_path_current, title, it) } ?: title
+        val label =
+            when {
+                compact || unit == null -> title
+                resources.configuration.fontScale >= 1.5f -> "$title\n$unit"
+                else -> full
+            }
+        if (chooser.text != label) chooser.text = label
+        chooser.contentDescription = full
+    }
+
+    override fun onMeasure(
+        widthMeasureSpec: Int,
+        heightMeasureSpec: Int,
+    ) {
+        val width = (MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight).coerceAtLeast(0)
+        val height = (MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom).coerceAtLeast(0)
+        val wide = width >= context.px(500) && width > height
+        val short = height < context.px(350)
+        if (short != compact) {
+            compact = short
+            setSelectedLabel(selected)
+            navigation.itemPaddingTop = if (short) context.px(2) else menuPaddingTop
+            navigation.itemPaddingBottom = if (short) context.px(2) else menuPaddingBottom
+            navigation.layoutParams = (navigation.layoutParams as LayoutParams).apply { this.height = if (short) context.px(56) else -2 }
+            headerRow.gravity = if (short) android.view.Gravity.TOP else android.view.Gravity.CENTER_VERTICAL
+        }
+        val row = wide && height < context.px(460)
+        val orientation = if (row) HORIZONTAL else VERTICAL
+        if (headerRow.orientation != orientation) {
+            headerRow.orientation = orientation
+            for (view in listOf(toolbar, chooser)) {
+                view.layoutParams =
+                    (view.layoutParams as LayoutParams).apply {
+                        this.width = if (row) 0 else -1
+                        weight =
+                            if (!row) {
+                                0f
+                            } else if (view === toolbar) {
+                                1.3f
+                            } else {
+                                1f
+                            }
+                    }
+            }
+        }
+        val navHeight =
+            if (compact) {
+                MeasureSpec.makeMeasureSpec(
+                    context.px(56),
+                    MeasureSpec.EXACTLY,
+                )
+            } else {
+                MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST)
+            }
+        navigation.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), navHeight)
+        val remaining = (height - navigation.measuredHeight).coerceAtLeast(0)
+        // When the header exceeds this space, its controls remain available in their own native scroll container.
+        val bodyReserve = context.px(if (wide) 116 else 170)
+        headerLimit = (remaining - bodyReserve).coerceIn(minOf(context.px(48), remaining), remaining)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
+
 /** Keep the primary control pinned and give the grid/path and long footer copy their own scrolling areas. */
 internal class UnitStudyBody(
     context: Context,
     private val picker: View,
-    private val footer: View,
+    private val footer: UnitStudyFooter,
 ) : ViewGroup(context) {
     init {
         addView(picker)
@@ -188,6 +313,7 @@ internal class UnitStudyBody(
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         split = w >= context.px(500) && w > h
+        footer.fitPathFooter(!split && h < context.px(200))
         val footWidth = if (split) w / 2 else w
         footer.measure(
             MeasureSpec.makeMeasureSpec(footWidth, MeasureSpec.EXACTLY),
@@ -195,8 +321,7 @@ internal class UnitStudyBody(
                 if (split) {
                     h
                 } else {
-                    h * 55 /
-                        100
+                    maxOf(h * 55 / 100, context.px(78)).coerceAtMost(h)
                 },
                 MeasureSpec.AT_MOST,
             ),

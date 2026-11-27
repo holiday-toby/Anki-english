@@ -9,11 +9,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
 import androidx.core.view.drawToBitmap
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.R
 import com.ichi2.anki.Reviewer
 import com.ichi2.anki.RobolectricTest
@@ -107,6 +111,133 @@ class UnitStudyActivityTest : RobolectricTest() {
         }
 
     @Test
+    fun `rotation while validating the reviewer return permits exactly one more explicit launch`() =
+        runTest {
+            val source = source(2)
+            val controller =
+                Robolectric
+                    .buildActivity(
+                        UnitStudyActivity::class.java,
+                        UnitStudyActivity.intent(targetContext, source),
+                    ).setup()
+            saveControllerForCleanup(controller)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val original = controller.get()
+            original.findViewById<View>(R.id.unit_path_start).performClick()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val request = assertNotNull(shadowOf(original).nextStartedActivityForResult)
+            withBlockedCollectionQueue { release ->
+                original.activityResultRegistry.dispatchResult(request.requestCode, Activity.RESULT_CANCELED, null)
+                advanceUntilIdle()
+                controller.configurationChange(
+                    Configuration(original.resources.configuration).apply {
+                        orientation =
+                            Configuration.ORIENTATION_LANDSCAPE
+                    },
+                )
+                val restored = controller.get()
+                assertNotSame(original, restored)
+                release()
+                withCol { Unit }
+                val start = restored.findViewById<View>(R.id.unit_path_start)
+                advanceRobolectricLooperUntil {
+                    advanceUntilIdle()
+                    start.isEnabled && !restored.model.ui.value.loading && !restored.model.ui.value.awaitingReturn
+                }
+                assertNull(shadowOf(restored).nextStartedActivityForResult)
+                start.performClick()
+                start.performClick()
+                advanceRobolectricLooperUntil {
+                    advanceUntilIdle()
+                    restored.model.ui.value.awaitingReturn
+                }
+                assertEquals(
+                    Reviewer::class.java.name,
+                    assertNotNull(shadowOf(restored).nextStartedActivityForResult).intent.component?.className,
+                )
+                assertNull(shadowOf(restored).nextStartedActivityForResult)
+            }
+        }
+
+    @Test
+    fun `two immediate activations open one selector draft`() =
+        runTest {
+            val source = source(2)
+            val controller =
+                Robolectric
+                    .buildActivity(
+                        UnitStudyActivity::class.java,
+                        UnitStudyActivity.intent(targetContext, source),
+                    ).setup()
+            saveControllerForCleanup(controller)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val host = controller.get()
+            val trigger = host.findViewById<View>(R.id.unit_path_choose)
+            trigger.performClick()
+            trigger.performClick()
+            host.supportFragmentManager.executePendingTransactions()
+            assertEquals(
+                1,
+                host.supportFragmentManager.fragments
+                    .filterIsInstance<UnitStudyDialog>()
+                    .size,
+            )
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w640dp-h280dp-land-mdpi")
+    fun `short full window keeps path action inside system insets at double font`() =
+        runTest {
+            RuntimeEnvironment.setFontScale(2f)
+            try {
+                val source = source(4)
+                val controller =
+                    Robolectric
+                        .buildActivity(
+                            UnitStudyActivity::class.java,
+                            UnitStudyActivity.intent(targetContext, source),
+                        ).setup()
+                saveControllerForCleanup(controller)
+                advanceUntilIdle()
+                advanceRobolectricLooper()
+                val host = controller.get()
+                val root = host.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+                val safe = Insets.of(16, 24, 16, 24)
+                val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.systemBars(), safe).build()
+                for (width in listOf(640, 320)) {
+                    ViewCompat.dispatchApplyWindowInsets(root, insets)
+                    root.layoutAt(width, 280)
+                    assertEquals(host.px(24), root.paddingBottom)
+                    val button = root.findViewById<View>(R.id.unit_path_start)
+                    val visible = Rect()
+                    assertTrue(button.getLocalVisibleRect(visible))
+                    assertEquals(button.height, visible.height(), "Start button is clipped in the full window")
+                    assertTrue(button.height >= host.px(56))
+                    val bounds = Rect(0, 0, button.width, button.height)
+                    root.offsetDescendantRectToMyCoords(button, bounds)
+                    assertTrue(
+                        Rect(
+                            root.paddingLeft,
+                            root.paddingTop,
+                            root.width - root.paddingRight,
+                            root.height - root.paddingBottom,
+                        ).contains(bounds),
+                    )
+                    val list = root.findViewById<View>(R.id.unit_path_list)
+                    assertTrue(list.height >= host.px(48), "The path list measured ${list.height}px at width ${width}dp")
+
+                    capture(root, if (width == 640) "unit-path-short-200" else "unit-path-short-narrow-200")
+                }
+            } finally {
+                RuntimeEnvironment.setFontScale(1f)
+            }
+        }
+
+    @Test
     fun `fresh path restores the last draft for this source without starting a session`() =
         runTest {
             val source = source(3)
@@ -136,6 +267,9 @@ class UnitStudyActivityTest : RobolectricTest() {
     fun `native path and sheet keep measured controls visible in portrait and landscape`() =
         runTest {
             val source = source(30)
+            for (dueNumber in listOf(2, 8, 19)) {
+                col.sched.reschedCards(col.findCards("did:$source tag:Unit::$dueNumber"), 0, 0)
+            }
             val controller =
                 Robolectric
                     .buildActivity(

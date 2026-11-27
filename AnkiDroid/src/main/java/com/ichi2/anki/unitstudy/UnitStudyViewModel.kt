@@ -73,7 +73,14 @@ internal class UnitStudyViewModel
         private val saved: SavedStateHandle,
         private val serviceFactory: suspend () -> UnitStudyService = { UnitStudyService.forCurrentCollection() },
     ) : ViewModel() {
-        private val mutableUi = MutableStateFlow(UnitStudyUi(selectedUnit = saved["selectedUnit"]))
+        private val mutableUi =
+            MutableStateFlow(
+                UnitStudyUi(
+                    selectedUnit = saved["selectedUnit"],
+                    awaitingReturn =
+                        saved.get<Bundle>("reviewing") != null,
+                ),
+            )
         val ui: StateFlow<UnitStudyUi> = mutableUi
         val selectedUnit: Int? get() = saved["selectedUnit"]
         val collectionToken: String? get() = saved["collectionToken"]
@@ -83,6 +90,7 @@ internal class UnitStudyViewModel
         private var collection: WeakReference<Collection>? = null
         private var database: WeakReference<DB>? = null
         private var databaseObserver: Job? = null
+        private var returnSettlement: Job? = null
         private var invalidated = false
         private var cancelled = false
         private var generation = 0
@@ -110,7 +118,11 @@ internal class UnitStudyViewModel
             expectedToken: String? = null,
             lastSelection: (DeckId) -> Int? = { null },
         ) {
-            if (cancelled || invalidated || ui.value.busy || saved.get<Bundle>("reviewing") != null) return
+            if (cancelled || invalidated || ui.value.busy) return
+            if (saved.get<Bundle>("reviewing") != null) {
+                if (saved.get<Boolean>("returnReceived") == true) settleReturnInScope(deckId)
+                return
+            }
             val request = ++generation
             mutableUi.value = ui.value.copy(loading = true, error = null, failed = false)
             try {
@@ -258,19 +270,45 @@ internal class UnitStudyViewModel
             mutableUi.value = ui.value.copy(awaitingReturn = true)
         }
 
-        suspend fun reviewerReturned(requestedDeck: DeckId) {
-            val bundle = saved.remove<Bundle>("reviewing") ?: return
-            val result = UnitStudyResult.fromBundle(bundle)
-            try {
-                withCol { result.requireDatabase(this) }
-            } catch (_: UnitStudyException) {
-                invalidate()
-                return
-            }
-            val source = saved.get<DeckId>("source") ?: requestedDeck
-            saved["selectedUnit"] = if (source == result.deckId) 0 else null
-            saved["consumed"] = false
-            load(source)
+        /** Only the registered Reviewer callback records this acknowledgement. Resume/retry may finish its work. */
+        fun reviewerReturned(requestedDeck: DeckId) {
+            if (saved.get<Bundle>("reviewing") == null || invalidated || cancelled) return
+            saved["returnReceived"] = true
+            settleReturnInScope(requestedDeck)
+        }
+
+        private fun settleReturnInScope(requestedDeck: DeckId) {
+            if (returnSettlement?.isActive == true) return
+            val bundle = saved.get<Bundle>("reviewing") ?: return
+            returnSettlement =
+                viewModelScope.launch {
+                    try {
+                        val result = UnitStudyResult.fromBundle(bundle)
+                        val source = saved.get<DeckId>("source") ?: requestedDeck
+                        withCol {
+                            result.requireDatabase(this)
+                            if (!decks.have(source)) throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
+                        }
+                        if (invalidated || cancelled) return@launch
+                        // Commit acknowledgement and re-arm together, after the suspendable identity check.
+                        saved["selectedUnit"] = if (source == result.deckId) 0 else null
+                        saved["consumed"] = false
+                        saved.remove<Bundle>("reviewing")
+                        saved.remove<Boolean>("returnReceived")
+                        mutableUi.value = ui.value.copy(loading = true, awaitingReturn = false)
+                        load(source)
+                    } catch (_: UnitStudyException) {
+                        invalidate()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        if (!invalidated &&
+                            !cancelled
+                        ) {
+                            mutableUi.value = ui.value.copy(loading = false, failed = true, awaitingReturn = true)
+                        }
+                    }
+                }
         }
 
         suspend fun sessionFinished(requestedDeck: DeckId) {
@@ -281,6 +319,8 @@ internal class UnitStudyViewModel
         private fun invalidate() {
             if (invalidated || cancelled) return
             invalidated = true
+            saved.remove<Bundle>("reviewing")
+            saved.remove<Boolean>("returnReceived")
             generation++
             saved.remove<Bundle>("result")
             mutableUi.value = UnitStudyUi(loading = false, error = UnitStudyFailure.INVALID_SOURCE, selectedUnit = selectedUnit)

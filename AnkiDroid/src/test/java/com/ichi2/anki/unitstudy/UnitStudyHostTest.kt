@@ -462,33 +462,6 @@ class UnitStudyHostTest : RobolectricTest() {
         }
     }
 
-    private suspend fun TestScope.withBlockedCollectionQueue(block: suspend CoroutineScope.(release: () -> Unit) -> Unit) {
-        // Real IO resumes through a queued Main dispatcher so Android dialogs stay on the test's UI thread.
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val previous = CollectionManager.setTestDispatcher(Dispatchers.IO.limitedParallelism(1), useReentrantLock = false)
-        val held = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        try {
-            coroutineScope {
-                launch(Dispatchers.IO) {
-                    withCol {
-                        held.countDown()
-                        assertTrue(release.await(5, TimeUnit.SECONDS))
-                    }
-                }
-                try {
-                    assertTrue(held.await(5, TimeUnit.SECONDS))
-                    block(release::countDown)
-                } finally {
-                    release.countDown()
-                }
-            }
-        } finally {
-            CollectionManager.setTestDispatcher(previous)
-            Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
-        }
-    }
-
     private fun source(): Long {
         val deck = addDeck("Vocabulary")
         val note = addBasicNote()
@@ -496,5 +469,32 @@ class UnitStudyHostTest : RobolectricTest() {
         col.updateNote(note)
         col.setDeck(listOf(note.firstCard().id), deck)
         return deck
+    }
+}
+
+internal suspend fun TestScope.withBlockedCollectionQueue(block: suspend CoroutineScope.(release: () -> Unit) -> Unit) {
+    // Real IO resumes through a queued Main dispatcher so Android dialogs stay on the test's UI thread.
+    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    val previous = CollectionManager.setTestDispatcher(Dispatchers.IO.limitedParallelism(1), useReentrantLock = false)
+    val held = CountDownLatch(1)
+    val release = CountDownLatch(1)
+    try {
+        coroutineScope {
+            launch(Dispatchers.IO) {
+                withCol {
+                    held.countDown()
+                    assertTrue(release.await(5, TimeUnit.SECONDS))
+                }
+            }
+            try {
+                assertTrue(held.await(5, TimeUnit.SECONDS))
+                block(release::countDown)
+            } finally {
+                release.countDown()
+            }
+        }
+    } finally {
+        CollectionManager.setTestDispatcher(previous)
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
     }
 }

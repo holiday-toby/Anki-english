@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -120,10 +121,20 @@ internal class UnitStudyList(
 
         override fun getItemId(position: Int) = numberAt(position).toLong()
 
+        override fun getItemViewType(position: Int) = if (grid && position == 0) 1 else 0
+
         override fun onCreateViewHolder(
             parent: ViewGroup,
             viewType: Int,
-        ): ViewHolder = object : ViewHolder(if (grid) Cell() else Node()) {}
+        ): ViewHolder {
+            val view =
+                when {
+                    viewType == 1 -> AllUnitsRow()
+                    grid -> Cell()
+                    else -> Node()
+                }
+            return object : ViewHolder(view) {}
+        }
 
         override fun onBindViewHolder(
             holder: ViewHolder,
@@ -131,7 +142,8 @@ internal class UnitStudyList(
         ) {
             val number = numberAt(position)
             when (val row = holder.itemView) {
-                is Cell -> row.bind(number)
+                is AllUnitsRow -> row.bind()
+                is Cell -> row.bind(number, units[position - 1].dueCards)
                 is Node -> row.bind(number, position)
             }
         }
@@ -149,13 +161,48 @@ internal class UnitStudyList(
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
 
+    private inner class AllUnitsRow : LinearLayout(context) {
+        private val all = Cell()
+        private val legend =
+            context.unitText(14f, palette.secondary).apply {
+                setText(R.string.unit_path_due_legend)
+                setPadding(context.px(6), context.px(4), context.px(6), context.px(4))
+            }
+
+        init {
+            orientation = VERTICAL
+            addView(all, LayoutParams(-1, -2))
+            addView(legend, LayoutParams(-1, -2))
+        }
+
+        fun bind() {
+            all.bind(0, 0)
+            legend.isVisible = units.any { it.dueCards > 0 }
+        }
+    }
+
     private inner class Cell : FrameLayout(context) {
         private val button = MaterialButton(context)
         private val mark = checkMark()
 
+        private val dotShape = GradientDrawable().apply { shape = GradientDrawable.OVAL }
+        private val due =
+            View(context).apply {
+                id = R.id.unit_path_due_marker
+                background = dotShape
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+
         init {
             setPadding(context.px(3), context.px(3), context.px(3), context.px(3))
             addView(button, LayoutParams(-1, -2))
+            addView(
+                due,
+                LayoutParams(context.px(9), context.px(9), Gravity.TOP or Gravity.START).apply {
+                    topMargin = context.px(5)
+                    marginStart = context.px(5)
+                },
+            )
             addView(
                 mark,
                 LayoutParams(context.px(13), context.px(13), Gravity.TOP or Gravity.END).apply {
@@ -166,7 +213,10 @@ internal class UnitStudyList(
             )
         }
 
-        fun bind(number: Int) {
+        fun bind(
+            number: Int,
+            dueCards: Int,
+        ) {
             val checked = number == selected
             button.unitStyle(
                 palette,
@@ -184,7 +234,19 @@ internal class UnitStudyList(
             button.setPadding(context.px(6), context.px(3), context.px(6), context.px(3))
             button.textSize = 16f
             button.text = if (number == 0) context.getString(R.string.unit_study_all) else number.toString()
-            button.contentDescription = if (number == 0) button.text else context.getString(R.string.unit_study_unit, number)
+            val label = if (number == 0) button.text else context.getString(R.string.unit_study_unit, number)
+            button.contentDescription =
+                if (dueCards > 0) {
+                    context.getString(
+                        R.string.unit_path_counts,
+                        label,
+                        resources.getQuantityString(R.plurals.unit_study_due, dueCards, dueCards),
+                    )
+                } else {
+                    label
+                }
+            dotShape.setColor(if (checked) palette.onAccent else palette.outline)
+            due.isVisible = dueCards > 0
             button.isEnabled = ready
             button.isSelected = checked
             button.setOnClickListener { select(number) }

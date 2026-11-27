@@ -11,6 +11,8 @@ import com.ichi2.anki.R
 import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.contextmenu.DeckPickerMenuContentProvider
 import com.ichi2.anki.dialogs.DeckPickerContextMenu.DeckPickerContextMenuOption
+import com.ichi2.anki.libanki.CardType
+import com.ichi2.anki.libanki.QueueType
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -132,6 +134,40 @@ class UnitStudyDialogTest : RobolectricTest() {
                 advanceRobolectricLooper()
             }
             assertEquals(before.activeSession, service.load(source).activeSession)
+        }
+
+    @Test
+    fun `only due units show the due marker and accessible count in the sheet`() =
+        runTest {
+            val source = vocabulary()
+            val card = col.getCard(col.findCards("did:$source tag:Unit::10").single())
+            card.type = CardType.Rev
+            card.queue = QueueType.Rev
+            card.due = col.sched.today
+            card.ivl = 10
+            col.updateCard(card)
+            val args = UnitStudyDialog.newInstance(source).arguments
+            FragmentScenario.launch(UnitStudyDialog::class.java, args, R.style.Theme_Light).use { scenario ->
+                advanceUntilIdle()
+                advanceRobolectricLooper()
+                scenario.onFragment { sheet ->
+                    val root = sheet.requireDialog().findViewById<View>(R.id.unit_path_sheet_body)!!
+                    root.measure(
+                        View.MeasureSpec.makeMeasureSpec(sheet.requireContext().px(360), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(sheet.requireContext().px(600), View.MeasureSpec.EXACTLY),
+                    )
+                    root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                    val grid = root.findViewById<RecyclerView>(R.id.unit_path_list)
+                    val due = requireNotNull(grid.findViewHolderForItemId(10)).itemView
+                    val fresh = requireNotNull(grid.findViewHolderForItemId(2)).itemView
+                    val dueCount = sheet.resources.getQuantityString(R.plurals.unit_study_due, 1, 1)
+                    assertTrue(descendants(due).any { it.contentDescription?.contains(dueCount) == true })
+                    assertFalse(descendants(fresh).any { it.contentDescription?.contains(dueCount) == true })
+                    assertTrue(descendants(due).any { it.id == R.id.unit_path_due_marker && it.isShown })
+                    assertFalse(descendants(fresh).any { it.id == R.id.unit_path_due_marker && it.isShown })
+                    assertTrue(descendants(root).filterIsInstance<TextView>().any { it.text.contains("Has due cards") && it.isShown })
+                }
+            }
         }
 
     private fun vocabulary(): Long {

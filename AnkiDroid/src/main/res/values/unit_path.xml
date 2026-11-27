@@ -18,4 +18,6 @@
     <item name="unit_nav_study" type="id"/>
     <item name="unit_nav_library" type="id"/>
     <item name="unit_nav_stats" type="id"/>
+    <string name="unit_path_due_legend">● Has due cards　 ✓ Selected</string>
+    <item name="unit_path_due_marker" type="id"/>
 </resources>

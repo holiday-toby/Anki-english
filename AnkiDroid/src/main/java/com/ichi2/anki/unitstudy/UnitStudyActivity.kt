@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.view.MenuItem
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -43,10 +42,7 @@ internal class UnitStudyActivity : AnkiActivity() {
     private val requestedDeck get() = intent.getLongExtra(EXTRA_DECK, 0)
     private val reviewer =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            lifecycleScope.launch {
-                model.reviewerReturned(requestedDeck)
-                rememberSelection()
-            }
+            model.reviewerReturned(requestedDeck)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -54,16 +50,6 @@ internal class UnitStudyActivity : AnkiActivity() {
         val colors = BotanicalTheme.colors(this)
         val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { colors.night }
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
-        val root =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setBackgroundColor(colors.page)
-            }
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
-            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
-            WindowInsetsCompat.CONSUMED
-        }
         val bar =
             MaterialToolbar(this).apply {
                 title = getString(R.string.unit_path_home)
@@ -83,7 +69,6 @@ internal class UnitStudyActivity : AnkiActivity() {
                     }
                 }
             }
-        root.addView(bar, LinearLayout.LayoutParams(-1, -2))
         val choose =
             MaterialButton(this).apply {
                 id = R.id.unit_path_choose
@@ -94,30 +79,23 @@ internal class UnitStudyActivity : AnkiActivity() {
                 textSize = 16f
                 minHeight = px(52)
                 setOnClickListener {
-                    if (supportFragmentManager.findFragmentByTag(SHEET) == null) {
+                    if (!supportFragmentManager.isStateSaved && supportFragmentManager.findFragmentByTag(SHEET) == null) {
                         val data = model.ui.value.data ?: return@setOnClickListener
                         UnitStudyDialog
                             .newInstance(
                                 data.sourceDeckId,
                                 model.selectedUnit,
                                 model.collectionToken,
-                            ).show(supportFragmentManager, SHEET)
+                            ).showNow(supportFragmentManager, SHEET)
                     }
                 }
             }
-        root.addView(
-            choose,
-            LinearLayout.LayoutParams(-1, -2).apply {
-                setMargins(px(16), px(4), px(16), px(4))
-            },
-        )
         val list =
             UnitStudyList(this, colors, grid = false) { number ->
                 model.select(number)
                 rememberSelection()
             }
         val footer = UnitStudyFooter(this, colors, false, model) { reload() }
-        root.addView(UnitStudyBody(this, list, footer), LinearLayout.LayoutParams(-1, 0, 1f))
         val navigation =
             BottomNavigationView(this).apply {
                 setBackgroundColor(colors.page)
@@ -143,7 +121,19 @@ internal class UnitStudyActivity : AnkiActivity() {
                     item.itemId == R.id.unit_nav_study
                 }
             }
-        root.addView(navigation, LinearLayout.LayoutParams(-1, -2))
+        val root =
+            UnitPathLayout(
+                this,
+                bar,
+                choose,
+                UnitStudyBody(this, list, footer),
+                navigation,
+            ).apply { setBackgroundColor(colors.page) }
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+            val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
         setContentView(root)
         supportFragmentManager.setFragmentResultListener(UnitStudyDialog.CLOSED, this) { _, _ ->
             choose.post {
@@ -173,22 +163,11 @@ internal class UnitStudyActivity : AnkiActivity() {
                             ellipsize = null
                         }
                     }
-                    val selected = ui.selectedUnit?.takeIf { it > 0 }
-                    choose.text =
-                        if (selected == null) {
-                            getString(R.string.unit_path_select)
-                        } else if (resources.configuration.fontScale >= 1.5f) {
-                            getString(R.string.unit_path_select) + "\n" + getString(R.string.unit_study_unit, selected)
-                        } else {
-                            getString(
-                                R.string.unit_path_current,
-                                getString(R.string.unit_path_select),
-                                getString(R.string.unit_study_unit, selected),
-                            )
-                        }
+                    root.setSelectedLabel(ui.selectedUnit)
                     choose.isEnabled = ui.data != null && !ui.loading && !ui.busy && !ui.awaitingReturn && !ui.resultReady
                     list.render(ui)
                     footer.render(ui)
+                    if (ui.data != null && !ui.loading && !ui.awaitingReturn && !ui.failed && ui.error == null) rememberSelection()
                     if (ui.resultReady) {
                         model.takeResult()?.let {
                             supportFragmentManager.setFragmentResult(
@@ -215,7 +194,9 @@ internal class UnitStudyActivity : AnkiActivity() {
             model.ui.value.data
                 ?.sourceDeckId ?: return
         val number = model.selectedUnit ?: return
-        sharedPrefs().edit { putInt(lastUnitKey(source), number) }
+        val key = lastUnitKey(source)
+        val prefs = sharedPrefs()
+        if (prefs.getInt(key, -1) != number) prefs.edit { putInt(key, number) }
     }
 
     private fun reload() {
