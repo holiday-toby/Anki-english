@@ -50,136 +50,142 @@
         android:layout_height="match_parent"
         android:paddingHorizontal="@dimen/reviewer_card_margin">
 
-        <com.ichi2.anki.reviewer.ReviewerAnswerLayout
-            android:id="@+id/ease_buttons"
+        <com.ichi2.anki.reviewer.ReviewerRatingScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:visibility="gone"
-            android:focusable="false"
-            android:orientation="horizontal">
+            android:focusable="false">
 
-            <LinearLayout
-                style="@style/FooterButton"
-                android:background="?attr/againButtonRef"
-                android:id="@+id/flashcard_layout_ease1"
-                android:nextFocusRight="@id/flashcard_layout_ease2"
-                android:layout_width="0dip"
-                android:layout_height="72dp"
-                android:minHeight="48dp"
-                android:paddingHorizontal="4dp"
-                android:paddingVertical="8dp"
-                android:layout_marginHorizontal="3dp"
-                android:layout_marginVertical="4dp"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:theme="@style/AgainButton"
-                >
+            <com.ichi2.anki.reviewer.ReviewerAnswerLayout
+                android:id="@+id/ease_buttons"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone"
+                android:focusable="false"
+                android:orientation="horizontal">
 
-                <com.ichi2.ui.FixedTextView
-                    android:id="@+id/ease1"
-                    android:text="@string/ease_button_again"
-                    style="@style/ReviewerRatingLabel"/>
+                <LinearLayout
+                    style="@style/FooterButton"
+                    android:background="?attr/againButtonRef"
+                    android:id="@+id/flashcard_layout_ease1"
+                    android:nextFocusRight="@id/flashcard_layout_ease2"
+                    android:layout_width="0dip"
+                    android:layout_height="64dp"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="8dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:layout_marginVertical="4dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:theme="@style/AgainButton"
+                    >
 
-                <com.ichi2.ui.FixedTextView
-                    android:id="@+id/nextTime1"
-                    style="@style/ReviewerRatingInterval"
-                    tools:text="&lt; 10 min" />
-            </LinearLayout>
+                    <com.ichi2.ui.FixedTextView
+                        android:id="@+id/ease1"
+                        android:text="@string/ease_button_again"
+                        style="@style/ReviewerRatingLabel"/>
 
-            <LinearLayout
-                style="@style/FooterButton"
-                android:background="?attr/hardButtonRef"
-                android:id="@+id/flashcard_layout_ease2"
-                android:nextFocusRight="@id/flashcard_layout_ease3"
-                android:nextFocusLeft="@id/flashcard_layout_ease1"
-                android:layout_width="0dip"
-                android:layout_height="72dp"
-                android:minHeight="48dp"
-                android:paddingHorizontal="4dp"
-                android:paddingVertical="8dp"
-                android:layout_marginHorizontal="3dp"
-                android:layout_marginVertical="4dp"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:theme="@style/HardButton"
-                >
+                    <com.ichi2.ui.FixedTextView
+                        android:id="@+id/nextTime1"
+                        style="@style/ReviewerRatingInterval"
+                        tools:text="&lt; 10 min" />
+                </LinearLayout>
 
-                <com.ichi2.ui.FixedTextView
-                    android:id="@+id/ease2"
-                    android:text="@string/ease_button_hard"
-                    style="@style/ReviewerRatingLabel" />
+                <LinearLayout
+                    style="@style/FooterButton"
+                    android:background="?attr/hardButtonRef"
+                    android:id="@+id/flashcard_layout_ease2"
+                    android:nextFocusRight="@id/flashcard_layout_ease3"
+                    android:nextFocusLeft="@id/flashcard_layout_ease1"
+                    android:layout_width="0dip"
+                    android:layout_height="64dp"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="8dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:layout_marginVertical="4dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:theme="@style/HardButton"
+                    >
 
-                <com.ichi2.ui.FixedTextView
-                    android:id="@+id/nextTime2"
-                    style="@style/ReviewerRatingInterval"
-                    tools:text="2 d" />
-            </LinearLayout>
+                    <com.ichi2.ui.FixedTextView
+                        android:id="@+id/ease2"
+                        android:text="@string/ease_button_hard"
+                        style="@style/ReviewerRatingLabel" />
 
-            <LinearLayout
-                style="@style/FooterButton"
-                android:background="?attr/goodButtonRef"
-                android:id="@+id/flashcard_layout_ease3"
-                android:nextFocusRight="@id/flashcard_layout_ease4"
-                android:nextFocusLeft="@id/flashcard_layout_ease2"
-                android:layout_width="0dip"
-                android:layout_height="72dp"
-                android:minHeight="48dp"
-                android:paddingHorizontal="4dp"
-                android:paddingVertical="8dp"
-                android:layout_marginHorizontal="3dp"
-                android:layout_marginVertical="4dp"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:theme="@style/GoodButton"
-                >
+                    <com.ichi2.ui.FixedTextView
+                        android:id="@+id/nextTime2"
+                        style="@style/ReviewerRatingInterval"
+                        tools:text="2 d" />
+                </LinearLayout>
 
-                <com.ichi2.ui.FixedTextView
-                    android:id="@+id/ease3"
-                    android:text="@string/ease_button_good"
-                    style="@style/ReviewerRatingLabel"/>
+                <LinearLayout
+                    style="@style/FooterButton"
+                    android:background="?attr/goodButtonRef"
+                    android:id="@+id/flashcard_layout_ease3"
+                    android:nextFocusRight="@id/flashcard_layout_ease4"
+                    android:nextFocusLeft="@id/flashcard_layout_ease2"
+                    android:layout_width="0dip"
+                    android:layout_height="64dp"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="8dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:layout_marginVertical="4dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:theme="@style/GoodButton"
+                    >
 
-                <com.ichi2.ui.FixedTextView
-                    android:id="@+id/nextTime3"
-                    style="@style/ReviewerRatingInterval"
-                    tools:text="3 d" />
-            </LinearLayout>
+                    <com.ichi2.ui.FixedTextView
+                        android:id="@+id/ease3"
+                        android:text="@string/ease_button_good"
+                        style="@style/ReviewerRatingLabel"/>
 
-            <LinearLayout
-                style="@style/FooterButton"
-                android:background="?attr/easyButtonRef"
-                android:id="@+id/flashcard_layout_ease4"
-                android:nextFocusLeft="@id/flashcard_layout_ease3"
-                android:layout_width="0dip"
-                android:layout_height="72dp"
-                android:minHeight="48dp"
-                android:paddingHorizontal="4dp"
-                android:paddingVertical="8dp"
-                android:layout_marginHorizontal="3dp"
-                android:layout_marginVertical="4dp"
-                android:layout_weight="1"
-                android:orientation="vertical"
-                android:theme="@style/EasyButton"
-                >
+                    <com.ichi2.ui.FixedTextView
+                        android:id="@+id/nextTime3"
+                        style="@style/ReviewerRatingInterval"
+                        tools:text="3 d" />
+                </LinearLayout>
 
-                <com.ichi2.ui.FixedTextView
-                    android:id="@+id/ease4"
-                    android:text="@string/ease_button_easy"
-                    style="@style/ReviewerRatingLabel" />
+                <LinearLayout
+                    style="@style/FooterButton"
+                    android:background="?attr/easyButtonRef"
+                    android:id="@+id/flashcard_layout_ease4"
+                    android:nextFocusLeft="@id/flashcard_layout_ease3"
+                    android:layout_width="0dip"
+                    android:layout_height="64dp"
+                    android:minHeight="48dp"
+                    android:paddingHorizontal="4dp"
+                    android:paddingVertical="8dp"
+                    android:layout_marginHorizontal="3dp"
+                    android:layout_marginVertical="4dp"
+                    android:layout_weight="1"
+                    android:orientation="vertical"
+                    android:theme="@style/EasyButton"
+                    >
 
-                <com.ichi2.ui.FixedTextView
-                    android:id="@+id/nextTime4"
-                    style="@style/ReviewerRatingInterval"
-                    tools:text="4 d" />
-            </LinearLayout>
-        </com.ichi2.anki.reviewer.ReviewerAnswerLayout>
+                    <com.ichi2.ui.FixedTextView
+                        android:id="@+id/ease4"
+                        android:text="@string/ease_button_easy"
+                        style="@style/ReviewerRatingLabel" />
+
+                    <com.ichi2.ui.FixedTextView
+                        android:id="@+id/nextTime4"
+                        style="@style/ReviewerRatingInterval"
+                        tools:text="4 d" />
+                </LinearLayout>
+            </com.ichi2.anki.reviewer.ReviewerAnswerLayout>
+        </com.ichi2.anki.reviewer.ReviewerRatingScrollView>
 
         <FrameLayout
             android:id="@+id/flashcard_layout_flip"
             android:layout_width="match_parent"
-            android:layout_height="72dp"
-                android:minHeight="48dp"
-                android:layout_marginHorizontal="3dp"
-                android:layout_marginVertical="4dp"
+            android:layout_height="56dp"
+            android:minHeight="48dp"
+            android:layout_marginHorizontal="3dp"
+            android:layout_marginVertical="4dp"
             android:orientation="vertical"
             android:focusable="true"
             android:background="?attr/hardButtonRef"

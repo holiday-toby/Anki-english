@@ -11,7 +11,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import timber.log.Timber
 
-/** Replaces only the exact, unmodified built-in V1 presentation in the current collection. */
+/** Replaces only the exact, unmodified built-in V1 or V2 presentation in the current collection. */
 internal class DefaultDeckTemplateUpdater(
     private val context: Context,
 ) {
@@ -24,17 +24,17 @@ internal class DefaultDeckTemplateUpdater(
                         .bufferedReader()
                         .use { JSONObject(it.readText()) }
                 }
-            require(presentation.getInt("version") == 2 && presentation.getLong("modelId") == MODEL_ID)
-            val legacy = presentation.getJSONObject("legacy")
+            require(presentation.getInt("version") == 3 && presentation.getLong("modelId") == MODEL_ID)
+            val snapshots = listOf(presentation.getJSONObject("legacy"), presentation.getJSONObject("previous"))
             // Validate all strings before entering the collection operation.
             for (key in listOf("qfmt", "afmt", "css")) {
-                require(presentation.getString(key).isNotBlank() && legacy.getString(key).isNotBlank())
+                require(presentation.getString(key).isNotBlank() && snapshots.all { it.getString(key).isNotBlank() })
             }
             var updated = false
             // The initiating viewer already performs its first render after this operation.
             undoableOp(context) {
                 val existing = notetypes.get(MODEL_ID)
-                if (existing == null || !isEligible(existing, legacy)) {
+                if (existing == null || snapshots.none { isEligible(existing, it) }) {
                     Timber.d("Built-in vocabulary presentation is absent, current, or customized; skipping update")
                     // undoableOp always requires OpChanges, including its no-op branch.
                     OpChanges.getDefaultInstance()

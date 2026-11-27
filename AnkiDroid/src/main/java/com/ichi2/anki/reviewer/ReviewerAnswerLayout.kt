@@ -7,9 +7,11 @@ import android.text.Layout
 import android.util.AttributeSet
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.view.children
 import androidx.core.view.isVisible
+import com.ichi2.anki.common.utils.dp
 import kotlin.math.ceil
 
 /** Reflows the existing rating controls without changing their IDs, listeners or text size. */
@@ -42,7 +44,10 @@ class ReviewerAnswerLayout(
                         } ?: 0
                     textWidth + button.paddingLeft + button.paddingRight + margins.leftMargin + margins.rightMargin
                 }
-            val desiredColumns = if (widest * 4 <= available) 4 else 2
+            // Phones use the same reading order as the four scheduler ratings. A wider
+            // landscape or tablet dock can use one row when all real intervals fit.
+            val wideDock = 600.dp.toPx(context)
+            val desiredColumns = if (available >= wideDock && widest * 4 <= available) 4 else 2
             if (columns != desiredColumns) {
                 buttons.forEach { (it.parent as? ViewGroup)?.removeView(it) }
                 removeAllViews()
@@ -61,5 +66,30 @@ class ReviewerAnswerLayout(
             }
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+}
+
+/** Keeps part of the card available when enlarged ratings or translated intervals need several lines. */
+class ReviewerRatingScrollView(
+    context: Context,
+    attrs: AttributeSet,
+) : ScrollView(context, attrs) {
+    override fun onMeasure(
+        widthMeasureSpec: Int,
+        heightMeasureSpec: Int,
+    ) {
+        val windowHeight =
+            resources.configuration.screenHeightDp.dp
+                .toPx(context)
+        val limit = (windowHeight * 0.30f).toInt()
+        val maxHeight =
+            if (MeasureSpec.getMode(heightMeasureSpec) ==
+                MeasureSpec.UNSPECIFIED
+            ) {
+                limit
+            } else {
+                minOf(limit, MeasureSpec.getSize(heightMeasureSpec))
+            }
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
     }
 }

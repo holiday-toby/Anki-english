@@ -1,35 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <dimen name="reviewer_card_margin">16dp</dimen>
-    <color name="reviewer_page_light">#F5F7FB</color>
-    <color name="reviewer_page_dark">#111827</color>
-    <color name="reviewer_text_light">#17243D</color>
-    <color name="reviewer_text_dark">#E9EEF7</color>
-    <color name="reviewer_secondary_light">#626C7A</color>
-    <color name="reviewer_secondary_dark">#A3AEC2</color>
-    <color name="reviewer_boundary_light">#E1E6EF</color>
-    <color name="reviewer_boundary_dark">#344155</color>
-    <color name="reviewer_accent_light">#2F68E8</color>
-    <color name="reviewer_accent_dark">#8DB3FF</color>
     <array name="reviewer_surfaces_light">
-        <item>#F0F5FF</item><item>#F1F8F3</item><item>#FFF9EF</item>
-        <item>#F5F1FA</item><item>#FFF3EE</item><item>#F7F8FC</item>
+        <item>#FFFCF5</item><item>#F8FAF2</item><item>#FFFAED</item>
+        <item>#FBF8F5</item><item>#FFF8F0</item><item>#F8F9F5</item>
     </array>
     <array name="reviewer_surfaces_dark">
-        <item>#1B273A</item><item>#1C2C28</item><item>#302A20</item>
-        <item>#292336</item><item>#322521</item><item>#242A34</item>
+        <item>#191813</item><item>#191B16</item><item>#1E1B15</item>
+        <item>#1E191C</item><item>#201B17</item><item>#181B1C</item>
     </array>
     <array name="reviewer_ratings_light">
-        <item>#FFF0F0</item><item>#FFF7E5</item><item>#EBF7EF</item><item>#ECF2FF</item>
+        <item>#FCE3D8</item><item>#FFF0C5</item><item>#E4F0D4</item><item>#DCECF8</item>
     </array>
     <array name="reviewer_ratings_dark">
-        <item>#392329</item><item>#352C1E</item><item>#1D3229</item><item>#202F47</item>
+        <item>#422C27</item><item>#40361E</item><item>#2B3826</item><item>#253746</item>
     </array>
     <array name="reviewer_rating_text_light">
-        <item>#AB2525</item><item>#885500</item><item>#16703D</item><item>#245DC2</item>
+        <item>#783829</item><item>#684A11</item><item>#36552C</item><item>#31566B</item>
     </array>
     <array name="reviewer_rating_text_dark">
-        <item>#FFA8A8</item><item>#F2CD84</item><item>#91D6AE</item><item>#A7C5FF</item>
+        <item>#FFBAA8</item><item>#F1D795</item><item>#B9D8A5</item><item>#BFDEF4</item>
     </array>
     <style name="ReviewerRatingLabel" parent="FooterButtonEaseText">
         <item name="android:singleLine">false</item>

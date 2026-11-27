@@ -2,6 +2,7 @@
 
 package com.ichi2.anki
 
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -9,13 +10,19 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.provider.Settings
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.appcompat.view.menu.MenuBuilder
+import androidx.appcompat.view.menu.MenuItemImpl
+import androidx.appcompat.widget.Toolbar
 import androidx.core.content.edit
 import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.children
+import androidx.core.view.drawToBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ichi2.anki.common.preferences.sharedPrefs
 import com.ichi2.anki.common.utils.dp
@@ -33,9 +40,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReviewerAppearanceTest : RobolectricTest() {
     override fun getCollectionStorageMode() = CollectionStorageMode.IN_MEMORY_WITH_MEDIA
 
@@ -52,7 +62,7 @@ class ReviewerAppearanceTest : RobolectricTest() {
                     ).layoutParams as android.widget.RelativeLayout.LayoutParams
             ).rules.clone()
         val color = reviewer.surfaceColor()
-        assertEquals(Color.parseColor("#F0F5FF"), color)
+        assertEquals(Color.parseColor("#FFFCF5"), color)
         reviewer.displayCardAnswer()
         assertEquals(color, reviewer.surfaceColor())
         reviewer.fillFlashcard()
@@ -61,7 +71,7 @@ class ReviewerAppearanceTest : RobolectricTest() {
         reviewer.recreateWebViewFrame()
         reviewer.dispatchInsets(navBarRight = 48.dp, cutoutLeft = 32.dp)
         assertEquals(color, reviewer.surfaceColor())
-        assertTrue(reviewer.findViewById<View>(R.id.flashcard).clipToOutline)
+        assertFalse(reviewer.findViewById<View>(R.id.flashcard).clipToOutline)
         assertEquals(32.dp.toPx(reviewer), reviewer.findViewById<View>(R.id.flashcard).paddingLeft)
         assertEquals(48.dp.toPx(reviewer), reviewer.findViewById<View>(R.id.flashcard).paddingRight)
         assertArrayEquals(
@@ -90,7 +100,7 @@ class ReviewerAppearanceTest : RobolectricTest() {
                 .get()
         advanceRobolectricLooper()
         assertEquals(4, reviewer.cardPalette.state.index)
-        assertEquals(Color.parseColor("#FFF3EE"), reviewer.surfaceColor())
+        assertEquals(Color.parseColor("#FFF8F0"), reviewer.surfaceColor())
         val outState = Bundle()
         controller.saveInstanceState(outState)
         assertEquals(card.id, outState.getLong("reviewer_palette_card"))
@@ -105,16 +115,19 @@ class ReviewerAppearanceTest : RobolectricTest() {
         }
         addBasicNote("Hello", "World")
         val reviewer = ReviewerTest.startReviewer(this)
-        assertEquals(Color.parseColor("#1B273A"), reviewer.surfaceColor())
+        assertEquals(Color.parseColor("#191813"), reviewer.surfaceColor())
         assertEquals(
-            Color.parseColor("#111827"),
+            Color.parseColor("#191813"),
             (reviewer.findViewById<View>(R.id.answer_options_layout).background as ColorDrawable).color,
         )
         val system = WindowInsetsControllerCompat(reviewer.window, reviewer.window.decorView)
+        capture(reviewer.findViewById(R.id.root_layout), "reviewer-night-front")
         assertFalse(system.isAppearanceLightStatusBars)
         assertFalse(system.isAppearanceLightNavigationBars)
         reviewer.displayCardAnswer()
-        assertEquals(Color.parseColor("#A7C5FF"), reviewer.findViewById<TextView>(R.id.ease4).currentTextColor)
+        advanceRobolectricLooper()
+        capture(reviewer.findViewById(R.id.root_layout), "reviewer-night-back")
+        assertEquals(Color.parseColor("#BFDEF4"), reviewer.findViewById<TextView>(R.id.ease4).currentTextColor)
     }
 
     @Test
@@ -220,6 +233,22 @@ class ReviewerAppearanceTest : RobolectricTest() {
         )) {
             check(id)
         }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `portrait phone defaults to two equal rows of 64dp controls`() {
+        RuntimeEnvironment.setQualifiers("w400dp-h800dp-mdpi")
+        addBasicNote("Hello", "World")
+        val reviewer = ReviewerTest.startReviewer(this)
+        reviewer.displayCardAnswer()
+        advanceRobolectricLooper()
+        val first = reviewer.findViewById<ViewGroup>(R.id.flashcard_layout_ease1)
+        val third = reviewer.findViewById<ViewGroup>(R.id.flashcard_layout_ease3)
+        assertTrue(first.parent !== third.parent)
+        capture(reviewer.findViewById(R.id.root_layout), "reviewer-day-back")
+        assertEquals(64.dp.toPx(reviewer), first.height)
+        assertEquals(first.height, third.height)
     }
 
     @Test
@@ -349,6 +378,115 @@ class ReviewerAppearanceTest : RobolectricTest() {
         )
     }
 
+    @Test
+    fun `back exits and the drawer stays accessible from the menu and card navigation`() {
+        Settings.Global.putFloat(targetContext.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        addBasicNote()
+        val reviewer = ReviewerTest.startReviewer(this)
+        val menu = MenuBuilder(reviewer)
+        reviewer.onCreateOptionsMenu(menu)
+        for (id in listOf(R.id.action_undo, R.id.action_flag, R.id.action_card_info, R.id.action_toggle_mic_tool_bar)) {
+            val item = menu.findItem(id) as MenuItemImpl
+            assertTrue(item.isVisible)
+            assertFalse(item.requiresActionButton())
+        }
+        reviewer.onOptionsItemSelected(menu.findItem(R.id.action_open_navigation_drawer))
+        assertTrue(reviewer.isDrawerOpen)
+        reviewer.toggleDrawer()
+        reviewer.onNavigationPressed()
+        assertTrue(reviewer.isDrawerOpen)
+        reviewer.toggleDrawer()
+        val toolbar = reviewer.findViewById<Toolbar>(R.id.toolbar)
+        val back = toolbar.children.first { it.contentDescription == toolbar.navigationContentDescription }
+        back.performClick()
+        assertTrue(reviewer.isFinishing)
+        assertEquals(
+            android.app.Activity.RESULT_OK,
+            org.robolectric.Shadows
+                .shadowOf(reviewer)
+                .resultCode,
+        )
+    }
+
+    @Test
+    fun `explicit toolbar placement and hidden card info override the compact defaults`() {
+        targetContext.sharedPrefs().edit {
+            putString("customButtonUndo", MenuItem.SHOW_AS_ACTION_ALWAYS.toString())
+            putString("customButtonCardInfo", "3")
+        }
+        addBasicNote()
+        val reviewer = ReviewerTest.startReviewer(this)
+        val menu = MenuBuilder(reviewer)
+        reviewer.onCreateOptionsMenu(menu)
+        assertTrue((menu.findItem(R.id.action_undo) as MenuItemImpl).requiresActionButton())
+        assertFalse(menu.findItem(R.id.action_card_info).isVisible)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h320dp-mdpi")
+    fun `short English window keeps the reading area and long rating intervals reachable at double font`() =
+        checkShortWindow("reviewer-short-en-200")
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w320dp-h320dp-mdpi")
+    fun `short Chinese window keeps the reading area and long rating intervals reachable at double font`() =
+        checkShortWindow("reviewer-short-zh-200")
+
+    private fun checkShortWindow(name: String) {
+        RuntimeEnvironment.setFontScale(2f)
+        try {
+            val type = addStandardNoteType("Window fixture", arrayOf("Front", "Back"), "{{Front}}", "{{Back}}")
+            addNoteUsingNoteTypeName(type, "Hello", "World")
+            val reviewer = ReviewerTest.startReviewer(this)
+            reviewer.dispatchInsets(navBarRight = 16.dp, cutoutLeft = 16.dp, cutoutTop = 16.dp, navBarBottom = 16.dp)
+            val root = reviewer.findViewById<ViewGroup>(R.id.root_layout)
+
+            fun layout() {
+                root.measure(
+                    View.MeasureSpec.makeMeasureSpec(320.dp.toPx(reviewer), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(320.dp.toPx(reviewer), View.MeasureSpec.EXACTLY),
+                )
+                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+            }
+            layout()
+            val flip = reviewer.findViewById<ViewGroup>(R.id.flashcard_layout_flip)
+            assertTextFitsControl(flip.getChildAt(0) as TextView, flip)
+            reviewer.displayCardAnswer()
+            advanceRobolectricLooper()
+            val ids =
+                listOf(R.id.flashcard_layout_ease1, R.id.flashcard_layout_ease2, R.id.flashcard_layout_ease3, R.id.flashcard_layout_ease4)
+            val controls = ids.map { reviewer.findViewById<ViewGroup>(it) }
+            controls.forEach { (it.getChildAt(1) as TextView).text = "123 months" }
+            layout()
+            capture(root, name)
+            val card = reviewer.findViewById<View>(R.id.flashcard)
+            val bars = listOf(R.id.toolbar_container, R.id.top_bar, R.id.bottom_area_layout).map { reviewer.findViewById<View>(it).height }
+            assertTrue("reading height ${card.height}, toolbar/counts/dock $bars in ${root.height}", card.height >= 48.dp.toPx(reviewer))
+            for (control in controls) {
+                control.requestRectangleOnScreen(android.graphics.Rect(0, 0, control.width, control.height), true)
+                for (text in control.children.filterIsInstance<TextView>()) {
+                    assertTextFitsControl(text, control)
+                    val visible = android.graphics.Rect()
+                    text.requestRectangleOnScreen(android.graphics.Rect(0, 0, text.width, text.height), true)
+                    assertTrue(text.getLocalVisibleRect(visible))
+                    assertEquals("whole label can scroll into view", text.height, visible.height())
+                }
+            }
+            capture(root, name)
+        } finally {
+            RuntimeEnvironment.setFontScale(1f)
+        }
+    }
+
+    private fun capture(
+        view: View,
+        name: String,
+    ) {
+        val directory = System.getenv("BOTANICAL_PREVIEW_DIR")?.let(::File) ?: return
+        directory.mkdirs()
+        File(directory, "$name.png").outputStream().use { view.drawToBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
     private fun assertTextFitsControl(
         text: TextView,
         control: ViewGroup,
@@ -373,5 +511,5 @@ class ReviewerAppearanceTest : RobolectricTest() {
     }
 
     private fun Reviewer.surfaceColor() =
-        ((findViewById<View>(R.id.flashcard).background as InsetDrawable).drawable as GradientDrawable).color!!.defaultColor
+        (findViewById<View>(R.id.flashcard).background as InsetDrawable).drawable!!.toBitmap(40, 40).getPixel(20, 20)
 }

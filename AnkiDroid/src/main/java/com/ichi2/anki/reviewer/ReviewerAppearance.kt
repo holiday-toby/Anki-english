@@ -12,55 +12,45 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.annotation.ArrayRes
-import androidx.annotation.ColorRes
-import androidx.core.content.ContextCompat
 import com.ichi2.anki.R
 import com.ichi2.anki.common.utils.dp
-import com.ichi2.anki.settings.enums.DayTheme
-import com.ichi2.themes.Themes
+import com.ichi2.anki.ui.botanical.BotanicalInkDrawable
+import com.ichi2.anki.ui.botanical.BotanicalTheme
 
 /** Legacy-reviewer colors resolved from the app-selected theme, independently of system night mode. */
 internal class ReviewerAppearance(
     private val context: Context,
 ) {
-    private val eink = Themes.currentTheme == DayTheme.EINK
-    private val night = Themes.isNightTheme
-
-    private fun color(
-        @ColorRes light: Int,
-        @ColorRes dark: Int,
-        monochrome: Int,
-    ): Int = if (eink) monochrome else ContextCompat.getColor(context, if (night) dark else light)
-
-    val page = color(R.color.reviewer_page_light, R.color.reviewer_page_dark, Color.WHITE)
-    val text = color(R.color.reviewer_text_light, R.color.reviewer_text_dark, Color.BLACK)
-    val secondary = color(R.color.reviewer_secondary_light, R.color.reviewer_secondary_dark, Color.BLACK)
-    val boundary = color(R.color.reviewer_boundary_light, R.color.reviewer_boundary_dark, Color.BLACK)
-    private val accent = color(R.color.reviewer_accent_light, R.color.reviewer_accent_dark, Color.BLACK)
+    private val palette = BotanicalTheme.colors(context)
+    val page = palette.page
+    val text = palette.text
+    val secondary = palette.secondary
 
     private fun colors(
         @ArrayRes light: Int,
         @ArrayRes dark: Int,
         monochrome: Int,
     ): IntArray {
-        val values = context.resources.obtainTypedArray(if (night) dark else light)
+        val values = context.resources.obtainTypedArray(if (palette.night) dark else light)
         return try {
-            IntArray(values.length()) { if (eink) monochrome else values.getColor(it, monochrome) }
+            IntArray(values.length()) { if (palette.eink) monochrome else values.getColor(it, monochrome) }
         } finally {
             values.recycle()
         }
     }
 
-    fun surface(index: Int): Int =
+    private fun surface(index: Int): Int =
         colors(R.array.reviewer_surfaces_light, R.array.reviewer_surfaces_dark, Color.WHITE)[index.coerceIn(0, 5)]
+
+    fun cardBackground(index: Int): Drawable = BotanicalInkDrawable(surface(index), palette.ink)
 
     private val ratingSurfaces = colors(R.array.reviewer_ratings_light, R.array.reviewer_ratings_dark, Color.WHITE)
     private val ratingText = colors(R.array.reviewer_rating_text_light, R.array.reviewer_rating_text_dark, Color.BLACK)
 
-    fun rounded(
+    private fun rounded(
         fill: Int,
         radius: Int = 14,
-        stroke: Int = boundary,
+        stroke: Int = fill,
         strokeWidth: Int = 1,
     ): GradientDrawable =
         GradientDrawable().apply {
@@ -77,7 +67,7 @@ internal class ReviewerAppearance(
         animated: Boolean,
     ): Drawable {
         val shape = rounded(fill, stroke = stroke)
-        return if (animated && !eink) {
+        return if (animated && !palette.eink) {
             RippleDrawable(ColorStateList.valueOf((text and 0x00FFFFFF) or 0x22000000), shape, rounded(Color.WHITE))
         } else {
             android.graphics.drawable.StateListDrawable().apply {
@@ -95,7 +85,7 @@ internal class ReviewerAppearance(
         index: Int,
         animated: Boolean,
     ) {
-        root.background = control(ratingSurfaces[index], boundary, ratingText[index], animated)
+        root.background = control(ratingSurfaces[index], if (palette.eink) text else ratingSurfaces[index], ratingText[index], animated)
         setTextColor(root, ratingText[index])
     }
 
@@ -103,18 +93,11 @@ internal class ReviewerAppearance(
         root: View,
         animated: Boolean,
     ) {
-        val foreground = if (night && !eink) Color.BLACK else Color.WHITE
-        root.background = control(accent, accent, foreground, animated)
-        setTextColor(root, foreground)
+        root.background = control(palette.accent, palette.outline, palette.onAccent, animated)
+        setTextColor(root, palette.onAccent)
     }
 
-    fun decorateChip(
-        root: View,
-        index: Int,
-    ) {
-        root.background = rounded(ratingSurfaces[index], radius = 16, stroke = ratingSurfaces[index])
-        setTextColor(root, ratingText[index])
-    }
+    fun decorateCounts(root: View) = setTextColor(root, secondary)
 
     private fun setTextColor(
         root: View,

@@ -7,19 +7,23 @@
     android:layoutDirection="locale">
 
     <item
+        android:id="@+id/action_open_navigation_drawer"
+        android:title="@string/drawer_open"
+        ankidroid:showAsAction="never"/>
+    <item
         android:id="@+id/action_undo"
         android:enabled="false"
         android:icon="@drawable/ic_undo_white"
         android:title="@string/undo"
         ankidroid:actionProviderClass="com.ichi2.ui.RtlCompliantActionProvider"
-        ankidroid:showAsAction="always"/>
+        ankidroid:showAsAction="never"/>
     <item
         android:id="@+id/action_redo"
         android:enabled="false"
         android:icon="@drawable/ic_redo"
         android:title="@string/redo"
         ankidroid:actionProviderClass="com.ichi2.ui.RtlCompliantActionProvider"
-        ankidroid:showAsAction="always"/>
+        ankidroid:showAsAction="never"/>
     <item
         android:id="@+id/action_toggle_eraser"
         android:icon="@drawable/ic_eraser"
@@ -65,7 +69,7 @@
         android:id="@+id/action_flag"
         tools:title="Flag card"
         android:icon="@drawable/ic_flag_transparent"
-        ankidroid:showAsAction="always" >
+        ankidroid:showAsAction="never" >
         <menu>
             <item
                 android:id="@id/flag_none"
@@ -105,7 +109,7 @@
         android:id="@+id/action_edit"
         android:icon="@drawable/ic_mode_edit_white"
         android:title="@string/cardeditor_title_edit_card"
-        ankidroid:showAsAction="ifRoom"/>
+        ankidroid:showAsAction="never"/>
     <item
         android:id="@+id/action_add_note_reviewer"
         android:title="@string/menu_add_note"
@@ -172,7 +176,7 @@
         android:id="@+id/action_mark_card"
         android:icon="@drawable/ic_star_border_white"
         tools:title="Mark note"
-        ankidroid:showAsAction="ifRoom"/>
+        ankidroid:showAsAction="never"/>
     <item
         android:id="@+id/action_schedule"
         android:title="@string/card_editor_reschedule_card"
@@ -190,7 +194,7 @@
         android:id="@+id/action_replay"
         android:title="@string/replay_media"
         android:icon="@drawable/ic_play_circle_white"
-        ankidroid:showAsAction="ifRoom"/>
+        ankidroid:showAsAction="never"/>
     <item
         android:id="@+id/action_toggle_mic_tool_bar"
         android:title="@string/menu_enable_voice_playback"

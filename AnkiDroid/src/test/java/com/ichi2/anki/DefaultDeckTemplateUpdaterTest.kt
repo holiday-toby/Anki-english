@@ -5,17 +5,24 @@ package com.ichi2.anki
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.res.AssetManager
+import android.graphics.Bitmap
+import android.view.View
+import androidx.core.view.drawToBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import anki.scheduler.CardAnswer.Rating
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.NavigationDrawerActivity.Companion.EXTRA_STARTED_WITH_SHORTCUT
 import com.ichi2.anki.libanki.NotetypeJson
+import com.ichi2.anki.unitstudy.UnitStudyService
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.security.MessageDigest
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -111,6 +118,33 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
         }
 
     @Test
+    fun `exact V2 migrates once and preserves edited notes reviews and media`() =
+        runTest {
+            importLegacy()
+            assertEquals(3, presentation.getInt("version"))
+            val previous = presentation.getJSONObject("previous")
+            val fingerprint = listOf("qfmt", "afmt", "css").joinToString("\u0000") { previous.getString(it) }
+            val digest = MessageDigest.getInstance("SHA-256").digest(fingerprint.toByteArray()).joinToString("") { "%02x".format(it) }
+            assertEquals("e009e5b2e72f479a9a6e88e2aaae657a668778659ef2101612d1d78a7ebd8152", digest)
+            val before = snapshotLearningData()
+            for (suffix in listOf(" ", "")) {
+                withCol {
+                    val model = notetypes.get(DefaultDeckTemplateUpdater.MODEL_ID)!!.deepClone()
+                    model.templates[0].qfmt = previous.getString("qfmt")
+                    model.templates[0].afmt = previous.getString("afmt")
+                    model.css = previous.getString("css") + suffix
+                    notetypes.updateDict(model)
+                }
+                assertEquals(suffix.isEmpty(), DefaultDeckTemplateUpdater(targetContext).updateIfEligible())
+            }
+            assertFalse(DefaultDeckTemplateUpdater(targetContext).updateIfEligible())
+            assertEquals(presentation.getString("css"), withCol { notetypes.get(DefaultDeckTemplateUpdater.MODEL_ID)!!.css })
+            assertEquals(before, snapshotLearningData())
+        }
+
+    @Test
+    @Config(qualifiers = "zh-rCN-w400dp-h800dp-mdpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `direct reviewer shortcut refreshes presentation before displaying its first card`() =
         runTest {
             importLegacy()
@@ -122,7 +156,48 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
                 )
             advanceRobolectricLooperUntil { reviewer.currentCardId != null }
             assertEquals(presentation.getString("qfmt"), withCol { notetypes.get(DefaultDeckTemplateUpdater.MODEL_ID)!!.templates[0].qfmt })
+            for (id in listOf(R.id.new_number, R.id.learn_number, R.id.review_number)) {
+                val number = reviewer.findViewById<View>(id)
+                val visible = android.graphics.Rect()
+                assertTrue(number.getLocalVisibleRect(visible), "initial queue number is on screen")
+                assertEquals(number.width, visible.width(), "whole initial queue number fits")
+            }
+            val front = reviewer.cardContent!!
+            assertTrue(front.contains("playsound:q:0"), "front keeps its real offline replay action")
+            val unit = reviewer.currentCard!!.note(col).getItem("Unit")
+            assertEquals(unit, reviewer.supportActionBar?.title)
+
+            fun captureNative(name: String) {
+                val directory = System.getenv("BOTANICAL_PREVIEW_DIR")?.let(::File) ?: return
+                directory.mkdirs()
+                val root = reviewer.findViewById<View>(R.id.root_layout)
+                File(directory, "$name.png").outputStream().use { root.drawToBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+            captureNative("reviewer-vocabulary-front")
+            reviewer.displayCardAnswer()
+            advanceRobolectricLooper()
+            captureNative("reviewer-vocabulary-back")
+            val back = reviewer.cardContent!!
+            assertTrue(back.contains("playsound:q:0"), "FrontSide replay targets the original question audio")
+            assertFalse(back.contains("playsound:a:"), "the answer does not enqueue a duplicate audio field")
+            System.getenv("BOTANICAL_PREVIEW_DIR")?.let { folder ->
+                File(folder).mkdirs()
+                File(folder, "reviewer-rendered-front.html").writeText(front)
+                File(folder, "reviewer-rendered-back.html").writeText(back)
+            }
             assertEquals(before, snapshotLearningData())
+        }
+
+    @Test
+    fun `managed vocabulary session names its unit and original deck`() =
+        runTest {
+            assertEquals(DefaultDeckInstaller.InstallResult.Installed, DefaultDeckInstaller(targetContext).installIfEligible(true))
+            val source = withCol { decks.id("上海初中英语词汇") }
+            val filtered = UnitStudyService().start(source, 1)
+            val reviewer = ReviewerTest.startReviewer(this@DefaultDeckTemplateUpdaterTest)
+            assertEquals(filtered, reviewer.currentCard!!.did)
+            assertEquals("Unit 1", reviewer.supportActionBar?.title)
+            assertEquals("上海初中英语词汇", reviewer.findViewById<android.widget.TextView>(R.id.reviewer_deck_name).text.toString())
         }
 
     @Test

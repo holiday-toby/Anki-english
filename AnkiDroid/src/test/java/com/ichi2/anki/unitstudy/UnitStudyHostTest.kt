@@ -177,7 +177,7 @@ class UnitStudyHostTest : RobolectricTest() {
                     .use { JSONObject(it.readText()) }
             val source = addDeck("Vocabulary")
             withCol {
-                val legacy = presentation.getJSONObject("legacy")
+                val legacy = presentation.getJSONObject("previous")
                 val model = notetypes.new("Legacy vocabulary")
                 listOf("English", "IPA", "Chinese", "Unit", "Audio").forEach {
                     notetypes.addField(model, notetypes.newField(it))
@@ -191,6 +191,7 @@ class UnitStudyHostTest : RobolectricTest() {
                 notetypes.save(model)
                 val note = newNote(model)
                 note.setItem("English", "first question")
+                note.setItem("Unit", "Unit 2")
                 note.tags.add("Unit::2")
                 addNote(note, source)
                 config.set("timeLim", 600)
@@ -237,6 +238,7 @@ class UnitStudyHostTest : RobolectricTest() {
                 assertTrue(col.findCards("did:$filtered").isEmpty())
                 assertEquals(source, col.decks.selected())
                 assertEquals(source, reviewer.currentCard!!.did)
+                assertEquals("Unit 2", reviewer.supportActionBar?.title)
             } finally {
                 ioDispatcher = previousIoDispatcher
                 Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
@@ -247,12 +249,14 @@ class UnitStudyHostTest : RobolectricTest() {
     @Test
     fun `reviewer direct managed session resumes without emptying`() =
         runTest {
-            val filtered = UnitStudyService().start(source(), 2)
+            val source = source()
+            val filtered = UnitStudyService().start(source, 2)
             val reviewer = ReviewerTest.startReviewer(this@UnitStudyHostTest)
             advanceUntilIdle()
             advanceRobolectricLooper()
             assertTrue(col.findCards("did:$filtered").isNotEmpty())
             assertEquals(filtered, reviewer.currentCard!!.did)
+            assertEquals(col.decks.name(source), reviewer.findViewById<android.widget.TextView>(R.id.reviewer_deck_name).text.toString())
         }
 
     @Test

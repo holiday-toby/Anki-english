@@ -121,7 +121,7 @@ class PackageTest(unittest.TestCase):
                 shared = json.loads((Path(__file__).resolve().parents[2] /
                                      'AnkiDroid/src/main/assets/starter-deck/shanghai-template.json')
                                     .read_text(encoding='utf-8'))
-                self.assertEqual(shared['version'], 2)
+                self.assertEqual(shared['version'], 3)
                 self.assertEqual(model['css'], shared['css'])
                 self.assertEqual(model['tmpls'][0]['qfmt'], shared['qfmt'])
                 self.assertEqual(model['tmpls'][0]['afmt'], shared['afmt'])
@@ -150,7 +150,7 @@ class PackageTest(unittest.TestCase):
                 self.assertIn('min-height: 48px', css)
                 self.assertIn('.replay-button::after', css)
                 self.assertIn('英音 · 朗读', css)
-                self.assertIn('/* shanghai-vocabulary-template:v2 */', css)
+                self.assertIn('/* shanghai-vocabulary-template:v3 */', css)
 
     def test_missing_audio_is_rejected_without_creating_package(self):
         from generate_deck import write_package

@@ -14,7 +14,6 @@ import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.Rect
 import android.graphics.Region
 import android.graphics.drawable.ColorDrawable
@@ -35,7 +34,6 @@ import android.view.SubMenu
 import android.view.TouchDelegate
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.view.accessibility.AccessibilityNodeInfo.TouchDelegateInfo
 import android.webkit.WebView
 import android.widget.ImageView
@@ -277,6 +275,8 @@ open class Reviewer :
         textBarLearn = findViewById(R.id.learn_number)
         textBarReview = findViewById(R.id.review_number)
         toolbar = findViewById(R.id.toolbar)
+        drawerToggle.isDrawerIndicatorEnabled = false
+        toolbar.setNavigationOnClickListener { closeReviewer(RESULT_OK) }
         micToolBarLayer = findViewById(R.id.mic_tool_bar_layer)
         processor = BindingMap(sharedPrefs(), ViewerCommand.entries, this)
         cardPalette =
@@ -307,9 +307,7 @@ open class Reviewer :
         drawerLayout.setStatusBarBackgroundColor(style.page)
         findViewById<TextView>(R.id.reviewer_deck_name).setTextColor(style.secondary)
         findViewById<TextView>(R.id.card_time).setTextColor(style.secondary)
-        style.decorateChip(findViewById(R.id.reviewer_new_chip), 3)
-        style.decorateChip(findViewById(R.id.reviewer_learn_chip), 1)
-        style.decorateChip(findViewById(R.id.reviewer_review_chip), 2)
+        style.decorateCounts(findViewById(R.id.reviewer_counts))
         applyCardSurface()
     }
 
@@ -324,38 +322,18 @@ open class Reviewer :
     private fun applyCardSurface() {
         val frame = findViewById<View>(R.id.flashcard) ?: return
         val style = appearance
-        // Insets are content padding for coordinate compatibility. Keep the rounded surface
+        // Insets are content padding for coordinate compatibility. Keep the paper surface
         // inside that same safe area, with the page visible beneath system bars.
         val padding = Rect(frame.paddingLeft, frame.paddingTop, frame.paddingRight, frame.paddingBottom)
         frame.background =
             InsetDrawable(
-                style.rounded(style.surface(cardPalette.state.index), radius = 24),
+                style.cardBackground(cardPalette.state.index),
                 padding.left,
                 padding.top,
                 padding.right,
                 padding.bottom,
             )
         frame.setPadding(padding.left, padding.top, padding.right, padding.bottom)
-        frame.clipToOutline = true
-        // Whiteboard and gesture overlays share the same outer card coordinates.
-        findViewById<View>(R.id.whiteboard)?.apply {
-            outlineProvider =
-                object : ViewOutlineProvider() {
-                    override fun getOutline(
-                        view: View,
-                        outline: Outline,
-                    ) {
-                        outline.setRoundRect(
-                            view.paddingLeft,
-                            view.paddingTop,
-                            view.width - view.paddingRight,
-                            view.height - view.paddingBottom,
-                            24.dp.toPx(this@Reviewer).toFloat(),
-                        )
-                    }
-                }
-            clipToOutline = true
-        }
     }
 
     private fun tintReviewerActions(menu: Menu) {
@@ -737,7 +715,9 @@ open class Reviewer :
 
         /** A delegate per shown button, bounded by the button and its bands as laid out now */
         private fun bandDelegates(): List<ButtonBandDelegate> =
-            buttons.filter { it.isShown }.map { ButtonBandDelegate(answerArea.touchBoundsOf(it), it) }
+            buttons.filter { it.isShown }.mapNotNull { button ->
+                answerArea.touchBoundsOf(button)?.let { ButtonBandDelegate(it, button) }
+            }
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -875,6 +855,7 @@ open class Reviewer :
                 Timber.i("Reviewer:: Home button pressed")
                 closeReviewer(RESULT_OK)
             }
+            R.id.action_open_navigation_drawer -> toggleDrawer()
             R.id.action_undo -> {
                 Timber.i("Reviewer:: Undo button pressed")
                 if (showWhiteboard && whiteboard != null && !whiteboard!!.undoEmpty()) {
@@ -1586,10 +1567,11 @@ open class Reviewer :
     override fun updateActionBar() {
         super.updateActionBar()
         updateScreenCounts()
-        supportActionBar?.title = getString(com.ichi2.anki.api.R.string.reviewer_title)
-        currentCard?.let { card ->
-            findViewById<TextView>(R.id.reviewer_deck_name).text = getColUnsafe.decks.name(card.did)
-        }
+        val card = currentCard ?: return
+        val note = card.note(getColUnsafe)
+        val unit = if (note.noteTypeId == DefaultDeckTemplateUpdater.MODEL_ID && "Unit" in note) note.getItem("Unit").trim() else ""
+        supportActionBar?.title = unit.ifEmpty { getString(com.ichi2.anki.api.R.string.reviewer_title) }
+        findViewById<TextView>(R.id.reviewer_deck_name).text = getColUnsafe.decks.name(CardUtils.getDeckIdForCard(card))
     }
 
     private fun updateWhiteboardEditorPosition() {
@@ -2367,9 +2349,9 @@ private fun TouchDelegate.hovers(
  * * the inset area under the button (if touching the bottom; not the top row of large answer buttons)
  * * the sides of the button if it's at the far left/right of the answer area
  */
-private fun ViewGroup.touchBoundsOf(button: View): Rect {
+private fun ViewGroup.touchBoundsOf(button: View): Rect? {
     val bounds = Rect()
-    button.getDrawingRect(bounds)
+    if (!button.getLocalVisibleRect(bounds)) return null
     offsetDescendantRectToMyCoords(button, bounds)
     val margins = button.layoutParams as? ViewGroup.MarginLayoutParams
     if (bounds.top - (margins?.topMargin ?: 0) <= paddingTop) bounds.top = 0
