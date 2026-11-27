@@ -1,0 +1,107 @@
+{
+    "light_body": {
+        "foreground": "#242219",
+        "background": "#FFFCF5",
+        "ratio": 15.55,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "light_secondary": {
+        "foreground": "#625D51",
+        "background": "#FFFCF5",
+        "ratio": 6.4,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "yellow_action": {
+        "foreground": "#29251B",
+        "background": "#FFD84D",
+        "ratio": 11.04,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "gold_boundary": {
+        "foreground": "#795900",
+        "background": "#FFFCF5",
+        "ratio": 6.32,
+        "threshold": 3,
+        "pass": true
+    },
+    "audio_label": {
+        "foreground": "#31566B",
+        "background": "#DCECF8",
+        "ratio": 6.51,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "again_label": {
+        "foreground": "#8D3528",
+        "background": "#FFF0EC",
+        "ratio": 7.08,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "hard_label": {
+        "foreground": "#725000",
+        "background": "#FFF1CB",
+        "ratio": 6.53,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "good_label": {
+        "foreground": "#36552B",
+        "background": "#E8F2E1",
+        "ratio": 7.31,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "easy_label": {
+        "foreground": "#24516D",
+        "background": "#E4F0FA",
+        "ratio": 7.34,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "dark_body": {
+        "foreground": "#F2EEDF",
+        "background": "#191813",
+        "ratio": 15.3,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "dark_secondary": {
+        "foreground": "#C2BCA9",
+        "background": "#191813",
+        "ratio": 9.36,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "dark_again": {
+        "foreground": "#FFB4A5",
+        "background": "#472821",
+        "ratio": 7.73,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "dark_hard": {
+        "foreground": "#F1D27D",
+        "background": "#3C3219",
+        "ratio": 8.57,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "dark_good": {
+        "foreground": "#C0D8AB",
+        "background": "#293522",
+        "ratio": 8.39,
+        "threshold": 4.5,
+        "pass": true
+    },
+    "dark_easy": {
+        "foreground": "#BAD8F0",
+        "background": "#22333E",
+        "ratio": 8.79,
+        "threshold": 4.5,
+        "pass": true
+    }
+}
