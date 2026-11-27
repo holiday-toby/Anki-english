@@ -4,7 +4,6 @@
 package com.ichi2.anki.utils.ext
 
 import android.content.res.ColorStateList
-import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewTreeObserver.OnGlobalLayoutListener
@@ -34,10 +33,7 @@ fun View.onGlobalLayout(
     )
 }
 
-fun View.isTouchWithinBounds(event: MotionEvent): Boolean {
-    val rect = Rect().apply { getDrawingRect(this) }
-    return rect.contains((left + event.x).toInt(), (top + event.y).toInt())
-}
+fun View.isTouchWithinBounds(event: MotionEvent): Boolean = event.x >= 0 && event.x < width && event.y >= 0 && event.y < height
 
 /** Tints the background to [color] at the given opacity (0f..1f) */
 fun View.setBackgroundTint(

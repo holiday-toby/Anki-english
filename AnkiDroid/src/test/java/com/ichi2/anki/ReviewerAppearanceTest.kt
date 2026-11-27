@@ -9,8 +9,13 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.MenuItem
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -42,9 +47,11 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.Duration
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -383,6 +390,97 @@ class ReviewerAppearanceTest : RobolectricTest() {
             "top answer position stays above the card",
             dock.parent.let { it as View }.top < reviewer.findViewById<View>(R.id.flashcard).top,
         )
+    }
+
+    private class CountingHoldReviewer : Reviewer() {
+        var flips = 0
+
+        override fun displayCardAnswer() {
+            flips++
+            super.displayCardAnswer()
+        }
+    }
+
+    @Test
+    fun `physical hold consumes short taps and canceled presses and flips once at the threshold`() {
+        targetContext.sharedPrefs().edit { putInt("showCardAnswerButtonTime", 300) }
+        addBasicNote()
+        val reviewer = ReviewerTest.startReviewer(this, CountingHoldReviewer::class.java)
+        val flip = reviewer.findViewById<View>(R.id.flashcard_layout_flip)
+        val main = shadowOf(Looper.getMainLooper())
+        val events = Handler(Looper.getMainLooper())
+
+        fun elapse(ms: Long) = main.idleFor(Duration.ofMillis(ms))
+        var start = 0L
+
+        fun touch(
+            action: Int,
+            x: Float = flip.width / 2f,
+        ) {
+            if (action == MotionEvent.ACTION_DOWN) start = SystemClock.uptimeMillis()
+            val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, x, flip.height / 2f, 0)
+            try {
+                flip.dispatchTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        touch(MotionEvent.ACTION_DOWN)
+        var releasedAfter = -1L
+        // Queue input on the same clock as the hold timer. A native graphics frame
+        // can advance Robolectric's clock beyond the duration passed to idleFor().
+        events.postDelayed({
+            releasedAfter = SystemClock.uptimeMillis() - start
+            touch(MotionEvent.ACTION_UP)
+        }, 50)
+        elapse(400)
+        assertTrue("finger released at $releasedAfter ms, before 300 ms", releasedAfter in 50L until 300L)
+        assertEquals("a short physical tap must keep the question", 0, reviewer.flips)
+        assertFalse(flip.isPressed)
+        for (action in listOf(MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_MOVE)) {
+            touch(MotionEvent.ACTION_DOWN)
+            assertTrue("physical hold shows pressed state", flip.isPressed)
+            events.postDelayed({ touch(action, flip.width + 10f) }, 50)
+            elapse(400)
+            assertEquals("canceling or moving outside cancels the delayed flip", 0, reviewer.flips)
+            assertFalse(flip.isPressed)
+            touch(MotionEvent.ACTION_UP)
+        }
+        touch(MotionEvent.ACTION_DOWN)
+        flip.isEnabled = false
+        elapse(400)
+        assertEquals("a disabled pending hold must not flip", 0, reviewer.flips)
+        flip.isEnabled = true
+        touch(MotionEvent.ACTION_UP)
+        touch(MotionEvent.ACTION_DOWN)
+        touch(MotionEvent.ACTION_MOVE, flip.width - 1f)
+        var flipsBeforeThreshold = -1
+        var flipsAtThreshold = -1
+        events.postDelayed({ flipsBeforeThreshold = reviewer.flips }, 299)
+        events.postDelayed({ flipsAtThreshold = reviewer.flips }, 300)
+        elapse(400)
+        assertEquals(0, flipsBeforeThreshold)
+        assertEquals(1, flipsAtThreshold)
+        assertEquals(1, reviewer.flips)
+        assertTrue(reviewer.isDisplayingAnswer)
+        touch(MotionEvent.ACTION_UP)
+        elapse(400)
+        assertEquals("release must not issue another click", 1, reviewer.flips)
+    }
+
+    @Test
+    fun `keyboard activates focused Show Answer with the physical hold preference`() {
+        targetContext.sharedPrefs().edit { putInt("showCardAnswerButtonTime", 300) }
+        addBasicNote()
+        val reviewer = ReviewerTest.startReviewer(this, CountingHoldReviewer::class.java)
+        val flip = reviewer.findViewById<View>(R.id.flashcard_layout_flip)
+        flip.isFocusableInTouchMode = true
+        assertTrue(flip.requestFocus())
+        flip.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
+        flip.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
+        advanceRobolectricLooper()
+        assertEquals(1, reviewer.flips)
+        assertTrue(reviewer.isDisplayingAnswer)
     }
 
     @Test

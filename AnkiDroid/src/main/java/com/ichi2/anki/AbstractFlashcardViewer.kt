@@ -19,8 +19,6 @@ import android.media.MediaPlayer
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.view.GestureDetector
 import android.view.GestureDetector.SimpleOnGestureListener
@@ -949,35 +947,7 @@ abstract class AbstractFlashcardViewer :
             // Keyboard and accessibility clicks share the ordinary guarded flip path even
             // when physical touches use the user's hold duration.
             layout.setOnClickListener(flipCardListener)
-            if (minimalClickSpeed != 0) {
-                val handler = Handler(Looper.getMainLooper())
-                layout.setOnTouchListener { view, event ->
-                    when (event.action) {
-                        MotionEvent.ACTION_DOWN -> {
-                            handler.postDelayed({
-                                flipCardListener.onClick(layout)
-                            }, minimalClickSpeed.toLong())
-
-                            showMinimalClickHint()
-                            false
-                        }
-
-                        MotionEvent.ACTION_MOVE -> {
-                            if (!view.isTouchWithinBounds(event)) {
-                                handler.removeCallbacksAndMessages(null)
-                            }
-                            false
-                        }
-
-                        MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_HOVER_ENTER -> {
-                            handler.removeCallbacksAndMessages(null)
-                            false
-                        }
-
-                        else -> false
-                    }
-                }
-            }
+            if (minimalClickSpeed != 0) requireHoldToShowAnswer(layout)
         }
         if (animationEnabled()) {
             flipCardLayout?.setBackgroundResource(getResFromAttr(this, CommonR.attr.hardButtonRippleRef))
@@ -1050,6 +1020,52 @@ abstract class AbstractFlashcardViewer :
         whiteboardContainer.layoutParams = whiteboardContainerParams
         cardFrame!!.layoutParams = flashcardContainerParams
         touchLayer!!.layoutParams = touchLayerContainerParams
+    }
+
+    private fun requireHoldToShowAnswer(button: View) {
+        var heldCard: CardId? = null
+        val finishHold =
+            Runnable {
+                val canFlip =
+                    button.isPressed && button.isEnabled && button.isClickable && button.isShown &&
+                        heldCard != null && heldCard == currentCardId && !isDisplayingAnswer && !isFinishing
+                heldCard = null
+                button.isPressed = false
+                if (canFlip) button.performClick()
+            }
+
+        fun cancelHold() {
+            button.removeCallbacks(finishHold)
+            heldCard = null
+            button.isPressed = false
+        }
+
+        button.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    cancelHold()
+                    if (button.isEnabled && button.isClickable) {
+                        heldCard = currentCardId
+                        button.drawableHotspotChanged(event.x, event.y)
+                        button.isPressed = true
+                        button.postDelayed(finishHold, minimalClickSpeed.toLong())
+                        showMinimalClickHint()
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!button.isTouchWithinBounds(event)) {
+                        cancelHold()
+                    } else if (button.isPressed) {
+                        button.drawableHotspotChanged(event.x, event.y)
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_OUTSIDE,
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_HOVER_ENTER,
+                -> cancelHold()
+            }
+            // Physical UP must not dispatch a second, untimed framework click.
+            true
+        }
     }
 
     protected open fun createWebView(): WebView {
