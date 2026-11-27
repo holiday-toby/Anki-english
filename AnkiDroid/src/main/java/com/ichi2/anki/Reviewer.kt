@@ -78,6 +78,7 @@ import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.Whiteboard.Companion.createInstance
 import com.ichi2.anki.Whiteboard.OnPaintColorChangeListener
 import com.ichi2.anki.cardviewer.Gesture
+import com.ichi2.anki.cardviewer.SoundPlaybackState
 import com.ichi2.anki.cardviewer.ViewerCommand
 import com.ichi2.anki.common.android.animationEnabled
 import com.ichi2.anki.common.annotations.NeedsTest
@@ -143,6 +144,7 @@ import com.ichi2.anki.startup.ensureStorageIsReady
 import com.ichi2.anki.ui.internationalization.sentenceCase
 import com.ichi2.anki.ui.windows.reviewer.ReviewerFragment
 import com.ichi2.anki.unitstudy.UnitStudyCollectionIdentity
+import com.ichi2.anki.unitstudy.UnitStudyService
 import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
 import com.ichi2.anki.utils.ext.cardStatsNoCardClean
 import com.ichi2.anki.utils.ext.flag
@@ -187,10 +189,54 @@ open class Reviewer :
         val token: String,
     )
 
+    private class AudioDocument(
+        val view: WebView,
+        val cardId: Long,
+        val answer: Boolean,
+    ) {
+        val token = UUID.randomUUID().toString()
+        var request = 0L
+        var state = SoundPlaybackState.IDLE
+    }
+
+    private var audioDocument: AudioDocument? = null
+
+    private fun AudioDocument.isCurrent() =
+        audioDocument === this && view === webView && cardId == currentCard?.id && answer == isDisplayingAnswer
+
+    private fun AudioDocument.showState() {
+        if (isCurrent()) view.evaluateJavascript("window.setReviewerAudioState?.('$token','$state')", null)
+    }
+
+    override fun documentSoundRequest(
+        view: WebView?,
+        token: String,
+    ): (() -> Boolean)? {
+        val doc = audioDocument ?: return null
+        if (view !== doc.view || token != doc.token || !doc.isCurrent()) return null
+        return doc.observeSound()
+    }
+
+    private fun AudioDocument.observeSound(): () -> Boolean {
+        val generation = ++request
+        val current = { generation == request && isCurrent() }
+        cardMediaPlayer.onQuestionSound = { phase ->
+            // A queued completion may belong to an earlier replay of this same document.
+            view.post {
+                if (current()) {
+                    state = phase
+                    showState()
+                }
+            }
+        }
+        return current
+    }
+
     private val appearance get() = ReviewerAppearance(this)
     private val answerFieldBasePadding by lazy { findViewById<View>(R.id.answer_field).paddingLeft }
 
     private var queueState: CurrentQueueState? = null
+    private var managedUnit: Int? = null
     private val customSchedulingKey = TimeManager.time.intTimeMS().toString()
     private var hasDrawerSwipeConflicts = false
     private var showWhiteboard = true
@@ -1579,7 +1625,9 @@ open class Reviewer :
         val card = currentCard ?: return
         val note = card.note(getColUnsafe)
         val unit = if (note.noteTypeId == DefaultDeckTemplateUpdater.MODEL_ID && "Unit" in note) note.getItem("Unit").trim() else ""
-        supportActionBar?.title = unit.ifEmpty { getString(com.ichi2.anki.api.R.string.reviewer_title) }
+        supportActionBar?.title =
+            managedUnit?.let { getString(R.string.unit_study_unit, it) }
+                ?: unit.ifEmpty { getString(com.ichi2.anki.api.R.string.reviewer_title) }
         findViewById<TextView>(R.id.reviewer_deck_name).text = getColUnsafe.decks.name(CardUtils.getDeckIdForCard(card))
     }
 
@@ -1643,6 +1691,8 @@ open class Reviewer :
         webView: WebView,
         content: String,
     ): String {
+        audioDocument = null
+        cardMediaPlayer.onQuestionSound = null
         val previous = webView.getTag(R.id.reviewer_front_document) as? FrontDocument
         webView.setTag(R.id.reviewer_front_document, null)
         val card = currentCard ?: return content
@@ -1653,16 +1703,19 @@ open class Reviewer :
         val model = col.notetypes.get(modelId) ?: return content
         if (!templateUpdater.matchesCurrent(model)) return content
 
-        val marker =
+        val doc = AudioDocument(webView, card.id, isDisplayingAnswer)
+        audioDocument = doc
+        doc.observeSound()
+        val viewport =
             if (isDisplayingAnswer) {
-                if (previous?.cardId != card.id) return content
-                "back:${previous.token}"
+                previous?.takeIf { it.cardId == card.id }?.let { "back:${it.token}" }
             } else {
                 val token = UUID.randomUUID().toString()
                 webView.setTag(R.id.reviewer_front_document, FrontDocument(card.id, token))
                 "front:$token"
             }
-        return content.replaceFirst("<head>", """<head><meta name="anki-review-viewport" content="$marker">""")
+        val scrollMarker = viewport?.let { """<meta name="anki-review-viewport" content="$it">""" }.orEmpty()
+        return content.replaceFirst("<head>", """<head><meta name="anki-review-audio" content="${doc.token}">$scrollMarker""")
     }
 
     override fun fillFlashcard() {
@@ -1675,6 +1728,7 @@ open class Reviewer :
 
     override fun onPageFinished(view: WebView) {
         super.onPageFinished(view)
+        audioDocument?.takeIf { it.view === view }?.showState()
         onFlagChanged()
         onMarkChanged()
         if (!displayAnswer) {
@@ -1683,13 +1737,16 @@ open class Reviewer :
     }
 
     override suspend fun updateCurrentCard() {
-        val state =
+        val (state, sessionUnit) =
             withCol {
-                sched.currentQueueState()?.apply {
-                    topCard.renderOutput(this@withCol, reload = true)
-                }
+                val state = sched.currentQueueState()
+                val card = state?.topCard
+                card?.renderOutput(this, reload = true)
+                val unit = card?.takeIf { it.oDid != 0L }?.let { UnitStudyService().reviewerUnit(this, it.did) }
+                state to unit
             }
 
+        managedUnit = sessionUnit
         currentCard = state?.topCard
         queueState = state
         currentCard?.let { cardPalette.onCard(it.id) }

@@ -218,31 +218,45 @@ internal class UnitStudyService private constructor(
         decks.allNamesAndIds().mapNotNull { entry ->
             val deck = backend.getDeck(entry.id)
             if (!isCandidate(deck, source)) return@mapNotNull null
-            val markedSource = marker(deck) ?: return@mapNotNull null
-            if (!deck.hasFiltered() || !decks.have(markedSource) ||
-                !backend.getDeck(markedSource).hasNormal()
-            ) {
-                fail(UnitStudyFailure.EXTERNALLY_MODIFIED)
-            }
-            val number =
-                unitSearch
-                    .find(
-                        deck.filtered.searchTermsList
-                            .firstOrNull()
-                            ?.search
-                            .orEmpty(),
-                    )?.groupValues
-                    ?.get(1)
-                    ?.toIntOrNull()
-                    ?: fail(UnitStudyFailure.EXTERNALLY_MODIFIED)
-            if (deck.filtered != canonical(markedSource, number)) fail(UnitStudyFailure.EXTERNALLY_MODIFIED)
-            val homeScope = decks.deckAndChildIds(markedSource).joinToString(",")
-            if (db.queryScalar("select count(*) from cards where did=? and (odid=0 or odid not in ($homeScope))", deck.id) != 0) {
-                fail(UnitStudyFailure.EXTERNALLY_MODIFIED)
-            }
-            if (markedSource != source) return@mapNotNull null
-            UnitStudySession(source, deck.id, number, db.queryScalar("select count(*) from cards where did=?", deck.id))
+            validatedSession(deck)?.takeIf { it.sourceDeckId == source }
         }
+
+    /** Reads only this filtered deck, using the same ownership and canonical search checks as study. */
+    fun reviewerUnit(
+        col: Collection,
+        filteredDeckId: DeckId,
+    ): Int? =
+        try {
+            col.validatedSession(col.backend.getDeck(filteredDeckId))?.unitNumber
+        } catch (_: UnitStudyException) {
+            null
+        }
+
+    private fun Collection.validatedSession(deck: Deck): UnitStudySession? {
+        val markedSource = marker(deck) ?: return null
+        if (!deck.hasFiltered() || !decks.have(markedSource) ||
+            !backend.getDeck(markedSource).hasNormal()
+        ) {
+            fail(UnitStudyFailure.EXTERNALLY_MODIFIED)
+        }
+        val number =
+            unitSearch
+                .find(
+                    deck.filtered.searchTermsList
+                        .firstOrNull()
+                        ?.search
+                        .orEmpty(),
+                )?.groupValues
+                ?.get(1)
+                ?.toIntOrNull()
+                ?: fail(UnitStudyFailure.EXTERNALLY_MODIFIED)
+        if (deck.filtered != canonical(markedSource, number)) fail(UnitStudyFailure.EXTERNALLY_MODIFIED)
+        val homeScope = decks.deckAndChildIds(markedSource).joinToString(",")
+        if (db.queryScalar("select count(*) from cards where did=? and (odid=0 or odid not in ($homeScope))", deck.id) != 0) {
+            fail(UnitStudyFailure.EXTERNALLY_MODIFIED)
+        }
+        return UnitStudySession(markedSource, deck.id, number, db.queryScalar("select count(*) from cards where did=?", deck.id))
+    }
 
     // A changed marker must not hide a session which still holds this source's cards.
     // Unrelated managed sessions are neither repaired nor rejected by this action.

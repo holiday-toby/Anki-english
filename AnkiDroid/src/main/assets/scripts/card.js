@@ -127,6 +127,62 @@ function taKey(itag, e) {
     }
 }
 
+// Only the exact built-in vocabulary presentation receives this per-load marker from Reviewer.
+function setReviewerAudioState(token, state) {
+    const meta = document.head.querySelector('meta[name="anki-review-audio"]');
+    if (!meta || meta.content !== token) return;
+    const button = document.querySelector('.shanghai-audio a[role="button"][data-reviewer-audio]');
+    if (!button) return;
+    const label = {
+        IDLE: "英音 · 朗读",
+        LOADING: "英音 · 加载中",
+        PLAYING: "英音 · 播放中",
+        ERROR: "英音失败 · 重试",
+    }[state];
+    if (!label || button.getAttribute("aria-label") === label) return;
+    button.setAttribute("aria-label", label);
+    button.querySelector("[role=status] > span").textContent = label;
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+    const meta = document.head.querySelector('meta[name="anki-review-audio"]');
+    if (!meta) return;
+    const button = document.querySelector('.shanghai-audio a.replay-button[href="playsound:q:0"]');
+    if (!button) return;
+    button.setAttribute("role", "button");
+    button.dataset.reviewerAudio = "";
+    button.href += "#" + meta.content;
+    button.querySelector("span")?.setAttribute("aria-hidden", "true");
+    const status = document.createElement("span");
+    status.setAttribute("role", "status");
+    status.appendChild(document.createElement("span"));
+    button.appendChild(status);
+    const style = document.createElement("style");
+    style.textContent =
+        ".shanghai-audio a[data-reviewer-audio]{width:min(12em,100%)}" +
+        ".shanghai-audio a[data-reviewer-audio]::after{content:none}" +
+        ".shanghai-audio a[data-reviewer-audio] [role=status]{display:grid;min-width:0}" +
+        ".shanghai-audio a[data-reviewer-audio] [role=status]>span,.shanghai-audio a[data-reviewer-audio] [role=status]::before{grid-area:1/1;align-self:center;display:block}" +
+        '.shanghai-audio a[data-reviewer-audio] [role=status]::before{content:"英音失败 · 重试";visibility:hidden}';
+    document.head.appendChild(style);
+    setReviewerAudioState(meta.content, "IDLE");
+    // An anchor already generates one click on Enter. Give Space the native button release behavior.
+    button.addEventListener("keydown", function (event) {
+        if (event.key === " ") event.preventDefault();
+        if (event.key === " " || event.key === "Enter") event.stopPropagation();
+    });
+    button.addEventListener("keyup", function (event) {
+        if (event.key === " ") {
+            event.preventDefault();
+            event.stopPropagation();
+            button.click();
+        }
+    });
+    button.addEventListener("click", function (event) {
+        event.stopPropagation();
+    });
+});
+
 // A fresh paired question and answer share a WebView origin and a native per-load token.
 // Storage holds only one token and its CSS-pixel scroll offset. Unpaired loads keep the
 // renderer's usual top/answer anchors, including user-authored templates.

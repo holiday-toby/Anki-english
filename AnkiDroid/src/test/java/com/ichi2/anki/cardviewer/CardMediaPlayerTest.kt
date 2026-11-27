@@ -11,6 +11,7 @@ import com.ichi2.anki.libanki.AvTag
 import com.ichi2.anki.libanki.SoundOrVideoTag
 import com.ichi2.anki.libanki.TemplateManager
 import com.ichi2.anki.libanki.TtsPlayer
+import com.ichi2.anki.reviewer.CardSide
 import com.ichi2.testutils.JvmTest
 import com.ichi2.testutils.TestException
 import io.mockk.coEvery
@@ -22,8 +23,12 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import org.hamcrest.MatcherAssert.assertThat
 import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class CardMediaPlayerTest : JvmTest() {
     internal val tagPlayer: SoundTagPlayer = mockk<SoundTagPlayer>()
@@ -32,6 +37,52 @@ class CardMediaPlayerTest : JvmTest() {
         mockk<() -> Unit>().also {
             every { it.invoke() } answers { }
         }
+
+    @Test
+    fun `manual and automatic pronunciation report native start and completion`() {
+        val tag = SoundOrVideoTag("word.wav")
+        runSoundPlayerTest(questions = listOf(tag), autoplay = true) {
+            val events = mutableListOf<SoundPlaybackState>()
+            onQuestionSound = { events.add(it) }
+            coEvery { tagPlayer.play(tag, any(), any()) } coAnswers {
+                assertEquals(SoundPlaybackState.LOADING, events.last())
+                thirdArg<() -> Unit>().invoke()
+                assertEquals(SoundPlaybackState.PLAYING, events.last())
+            }
+            playOneAndWait(tag)
+            autoplayAllForSide(CardSide.QUESTION)
+            playAvTagsJob?.join()
+            val phases = listOf(SoundPlaybackState.LOADING, SoundPlaybackState.PLAYING, SoundPlaybackState.IDLE)
+            assertEquals(phases + phases, events)
+            ensureOnMediaGroupCompletedCalled()
+        }
+    }
+
+    @Test
+    fun `failed pronunciation remains retryable and cancellation ends its own playback`() {
+        val tag = SoundOrVideoTag("word.wav")
+        runSoundPlayerTest(questions = listOf(tag), autoplay = false) {
+            val events = mutableListOf<SoundPlaybackState>()
+            onQuestionSound = { events.add(it) }
+            coEvery { tagPlayer.play(tag, any(), any()) } throws MediaException(CONTINUE_MEDIA)
+            autoplayAllForSide(CardSide.QUESTION)
+            assertTrue(events.isEmpty())
+            playOneAndWait(tag)
+            assertEquals(listOf(SoundPlaybackState.LOADING, SoundPlaybackState.ERROR), events)
+            val started = CompletableDeferred<Unit>()
+            coEvery { tagPlayer.play(tag, any(), any()) } coAnswers {
+                thirdArg<() -> Unit>().invoke()
+                started.complete(Unit)
+                awaitCancellation()
+            }
+            playOne(tag)
+            started.await()
+            stop()
+            assertEquals(listOf(SoundPlaybackState.LOADING, SoundPlaybackState.PLAYING, SoundPlaybackState.IDLE), events.takeLast(3))
+            assertFalse(isPlaying)
+            verify(exactly = 0) { onMediaGroupCompleted.invoke() }
+        }
+    }
 
     @Test
     fun `no sounds fires completed listener`() =

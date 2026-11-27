@@ -1589,6 +1589,12 @@ abstract class AbstractFlashcardViewer :
         }
     }
 
+    /** Returns a guard for a replay request originating from an opted-in Reviewer document. */
+    protected open fun documentSoundRequest(
+        view: WebView?,
+        token: String,
+    ): (() -> Boolean)? = null
+
     /** Per-load data belongs to the destination document, outside the cached HTML used by redrawCard. */
     protected open fun htmlForCardLoad(
         webView: WebView,
@@ -2425,7 +2431,7 @@ abstract class AbstractFlashcardViewer :
         @Deprecated("Deprecated in Java") // still needed for API 23
         override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean {
             Timber.d("Obtained URL from card: '%s'", url)
-            return filterUrl(url)
+            return filterUrl(url, view)
         }
 
         override fun shouldOverrideUrlLoading(
@@ -2434,7 +2440,7 @@ abstract class AbstractFlashcardViewer :
         ): Boolean {
             val url = request.url.toString()
             Timber.d("Obtained URL from card: '%s'", url)
-            return filterUrl(url)
+            return filterUrl(url, view)
         }
 
         override fun onPageStarted(
@@ -2493,11 +2499,20 @@ abstract class AbstractFlashcardViewer :
         // Filter any links using the custom "playsound" protocol defined in Sound.java.
         // We play sounds through these links when a user taps the sound icon.
         @NeedsTest("integration test with typechangetext")
-        fun filterUrl(url: String): Boolean {
+        fun filterUrl(
+            url: String,
+            source: WebView? = webView,
+        ): Boolean {
             if (url.startsWith("playsound:")) {
-                launchCatchingTask {
-                    controlMedia(url)
-                }
+                val target = url.substringBefore('#')
+                val current =
+                    if ('#' in url) {
+                        if (target != "playsound:q:0") return true
+                        documentSoundRequest(source, url.substringAfter('#')) ?: return true
+                    } else {
+                        null
+                    }
+                launchCatchingTask { controlMedia(target, current) }
                 return true
             }
             if (url.startsWith("missing-user-action:")) {
@@ -2680,7 +2695,11 @@ abstract class AbstractFlashcardViewer :
          * @param url
          */
         @NeedsTest("14221: 'playsound' should play the sound from the start")
-        private suspend fun controlMedia(url: String) {
+        private suspend fun controlMedia(
+            url: String,
+            current: (() -> Boolean)?,
+        ) {
+            if (current?.invoke() == false) return
             val avTag =
                 when (val tag = currentCard?.let { getAvTag(it, url) }) {
                     is SoundOrVideoTag -> tag
@@ -2688,7 +2707,7 @@ abstract class AbstractFlashcardViewer :
                     // not currently supported
                     null -> return
                 }
-            cardMediaPlayer.playOne(avTag)
+            if (current == null) cardMediaPlayer.playOne(avTag) else cardMediaPlayer.playOne(avTag, current)
         }
 
         // Run any post-load events in javascript that rely on the window being completely loaded.

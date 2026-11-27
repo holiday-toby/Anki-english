@@ -97,6 +97,10 @@ class CardMediaPlayer : Closeable {
     private val playbackMutex = Mutex()
 
     private var questionAvTags: List<AvTag> = emptyList()
+
+    // Captured at the request boundary so an older playback cannot notify a replacement document.
+    internal var onQuestionSound: ((SoundPlaybackState) -> Unit)? = null
+
     private var answerAvTags: List<AvTag> = emptyList()
 
     var config: CardSoundConfig? = null
@@ -106,13 +110,13 @@ class CardMediaPlayer : Closeable {
         private set
 
     suspend fun setEnabled(enabled: Boolean) {
-        if (!enabled) stop()
         this.isEnabled = enabled
+        if (!enabled) stop()
     }
 
     @VisibleForTesting
     var playAvTagsJob: Job? = null
-    val isPlaying get() = playAvTagsJob != null
+    val isPlaying get() = playAvTagsJob?.isActive == true
 
     private var onMediaGroupCompleted: (suspend () -> Unit)? = null
 
@@ -166,54 +170,36 @@ class CardMediaPlayer : Closeable {
 
     suspend fun playAllForSide(cardSide: CardSide) {
         if (!isEnabled) return
-        playAvTagsJob =
-            playbackMutex.withLock {
-                playAvTagsJob?.cancelAndJoin()
+        val observer = onQuestionSound
+        playbackMutex.withLock {
+            if (observer !== onQuestionSound) return
+            playAvTagsJob?.cancelAndJoin()
+            if (!isEnabled || observer !== onQuestionSound) return
+            playAvTagsJob =
                 scope.launch {
                     Timber.i("playing sounds for %s", cardSide)
-                    playAllAvTagsInternal(cardSide, isAutomaticPlayback = true)
-                    playAvTagsJob = null
+                    playAllAvTagsInternal(cardSide, isAutomaticPlayback = true, observer)
                 }
-            }
+        }
     }
 
-    suspend fun playOne(tag: AvTag) {
-        if (!isEnabled) return
-
-        suspend fun play(tag: AvTag) = play(tag, isAutomaticPlayback = false)
-
-        suspend fun retry() {
-            try {
-                play(tag)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Timber.w(e, "failed to replay media")
-            }
-        }
-
-        playAvTagsJob =
-            playbackMutex.withLock {
-                playAvTagsJob?.cancelAndJoin()
-                Timber.i("playing one AV Tag")
-
+    suspend fun playOne(
+        tag: AvTag,
+        isCurrent: () -> Boolean = { true },
+    ) {
+        if (!isEnabled || !isCurrent()) return
+        val observer = onQuestionSound
+        playbackMutex.withLock {
+            if (!isCurrent()) return
+            playAvTagsJob?.cancelAndJoin()
+            if (!isEnabled || !isCurrent()) return
+            Timber.i("playing one AV Tag")
+            playAvTagsJob =
                 scope.launch {
-                    try {
-                        play(tag)
-                    } catch (e: MediaException) {
-                        when (e.continuationBehavior) {
-                            RETRY_MEDIA -> retry()
-                            CONTINUE_MEDIA, STOP_MEDIA -> { }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Timber.w(e, "Exception playing AV Tag")
-                    }
+                    play(tag, isAutomaticPlayback = false, observer)
                     Timber.v("completed playing one AV Tag")
-                    playAvTagsJob = null
                 }
-            }
+        }
     }
 
     suspend fun stop() {
@@ -233,6 +219,7 @@ class CardMediaPlayer : Closeable {
     private suspend fun playAllAvTagsInternal(
         cardSide: CardSide,
         isAutomaticPlayback: Boolean,
+        observer: ((SoundPlaybackState) -> Unit)?,
     ) {
         if (!isEnabled) return
         val avTagList =
@@ -245,7 +232,7 @@ class CardMediaPlayer : Closeable {
         try {
             for ((index, avTag) in avTagList.withIndex()) {
                 Timber.d("playing AV Tag %d/%d", index + 1, avTagList.size)
-                if (!play(avTag, isAutomaticPlayback)) {
+                if (!play(avTag, isAutomaticPlayback, observer)) {
                     Timber.d("stopping AV Tag playback early")
                     return
                 }
@@ -263,12 +250,19 @@ class CardMediaPlayer : Closeable {
     private suspend fun play(
         tag: AvTag,
         isAutomaticPlayback: Boolean,
+        observer: ((SoundPlaybackState) -> Unit)?,
     ): Boolean =
         withContext(Dispatchers.IO) {
+            val notify = observer?.takeIf { tag is SoundOrVideoTag && tag == questionAvTags.firstOrNull() }
+
             suspend fun play() {
                 ensureActive()
                 when (tag) {
-                    is SoundOrVideoTag -> soundTagPlayer.play(tag, mediaErrorListener)
+                    is SoundOrVideoTag -> {
+                        notify?.invoke(SoundPlaybackState.LOADING)
+                        val started = notify?.let { { it(SoundPlaybackState.PLAYING) } }
+                        soundTagPlayer.play(tag, mediaErrorListener, started)
+                    }
                     is TTSTag -> {
                         awaitTtsPlayer(isAutomaticPlayback)?.play(tag)?.error?.let {
                             mediaErrorListener.onTtsError(it, isAutomaticPlayback)
@@ -276,11 +270,13 @@ class CardMediaPlayer : Closeable {
                     }
                 }
                 ensureActive()
+                notify?.invoke(SoundPlaybackState.IDLE)
             }
 
             try {
                 play()
             } catch (e: MediaException) {
+                if (e.continuationBehavior != RETRY_MEDIA) notify?.invoke(SoundPlaybackState.ERROR)
                 when (e.continuationBehavior) {
                     STOP_MEDIA -> return@withContext false
                     CONTINUE_MEDIA -> return@withContext true
@@ -290,15 +286,19 @@ class CardMediaPlayer : Closeable {
                             play()
                             Timber.i("retry succeeded")
                         } catch (e: CancellationException) {
+                            notify?.invoke(SoundPlaybackState.IDLE)
                             throw e
                         } catch (e: Exception) {
+                            notify?.invoke(SoundPlaybackState.ERROR)
                             Timber.w(e, "retry media failed")
                         }
                     }
                 }
             } catch (e: CancellationException) {
+                notify?.invoke(SoundPlaybackState.IDLE)
                 throw e
             } catch (e: Exception) {
+                notify?.invoke(SoundPlaybackState.ERROR)
                 Timber.w(e, "Unexpected media exception. Continuing")
             }
             return@withContext true
@@ -406,3 +406,5 @@ class MediaException : Exception {
         this.continuationBehavior = errorHandling
     }
 }
+
+internal enum class SoundPlaybackState { IDLE, LOADING, PLAYING, ERROR }

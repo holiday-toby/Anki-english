@@ -21,6 +21,7 @@ import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import anki.collection.OpChanges
 import com.google.android.material.appbar.MaterialToolbar
 import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
@@ -34,10 +35,13 @@ import com.ichi2.anki.common.destinations.navigate
 import com.ichi2.anki.common.preferences.sharedPrefs
 import com.ichi2.anki.common.storage.CollectionHelper
 import com.ichi2.anki.libanki.DeckId
+import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.anki.ui.botanical.BotanicalTheme
 import kotlinx.coroutines.launch
 
-internal class UnitStudyActivity : AnkiActivity() {
+internal class UnitStudyActivity :
+    AnkiActivity(),
+    ChangeManager.Subscriber {
     internal val model: UnitStudyViewModel by viewModels()
     private val requestedDeck get() = intent.getLongExtra(EXTRA_DECK, 0)
     private val reviewer =
@@ -47,6 +51,7 @@ internal class UnitStudyActivity : AnkiActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ChangeManager.subscribe(this)
         val colors = BotanicalTheme.colors(this)
         val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { colors.night }
         enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
@@ -178,6 +183,17 @@ internal class UnitStudyActivity : AnkiActivity() {
                     }
                 }
             }
+        }
+    }
+
+    override fun opExecuted(
+        changes: OpChanges,
+        handler: Any?,
+    ) {
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            (changes.deck || changes.card || changes.note || changes.studyQueues || changes.config)
+        ) {
+            reload()
         }
     }
 

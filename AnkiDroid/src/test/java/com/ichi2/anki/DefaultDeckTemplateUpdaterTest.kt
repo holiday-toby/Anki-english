@@ -7,13 +7,19 @@ import android.content.Intent
 import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.view.View
+import android.webkit.WebView
 import androidx.core.view.drawToBitmap
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import anki.scheduler.CardAnswer.Rating
 import com.ichi2.anki.CollectionManager.withCol
 import com.ichi2.anki.NavigationDrawerActivity.Companion.EXTRA_STARTED_WITH_SHORTCUT
+import com.ichi2.anki.cardviewer.CardMediaPlayer
+import com.ichi2.anki.cardviewer.SoundPlaybackState
 import com.ichi2.anki.libanki.NotetypeJson
 import com.ichi2.anki.unitstudy.UnitStudyService
+import com.ichi2.anki.utils.CollectionPreferences
+import io.mockk.coVerify
+import io.mockk.mockk
 import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -93,6 +99,22 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
         }
 
     @Test
+    fun `managed unit title takes precedence over an edited vocabulary unit field`() =
+        runTest {
+            importLegacy()
+            val source = col.decks.selected()
+            val card = col.sched.card!!
+            val note = card.note(col)
+            note.tags.add("Unit::987")
+            note.setItem("Unit", "Unit 123")
+            col.updateNote(note)
+            UnitStudyService().start(source, 987)
+            val reviewer = ReviewerTest.startReviewer(this@DefaultDeckTemplateUpdaterTest)
+            assertEquals(card.id, reviewer.currentCardId)
+            assertEquals(reviewer.getString(R.string.unit_study_unit, 987), reviewer.supportActionBar?.title)
+        }
+
+    @Test
     fun `known legacy presentation updates without changing learning data`() =
         runTest {
             val original = importLegacy()
@@ -163,7 +185,7 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
                 assertTrue(number.getLocalVisibleRect(visible), "initial queue number is on screen")
                 assertEquals(number.width, visible.width(), "whole initial queue number fits")
             }
-            val front = reviewer.cardContent!!
+            val front = shadowOf(reviewer.webView!!).lastLoadDataWithBaseURL.data
             assertTrue(front.contains("playsound:q:0"), "front keeps its real offline replay action")
             val unit = reviewer.currentCard!!.note(col).getItem("Unit")
             assertEquals(unit, reviewer.supportActionBar?.title)
@@ -178,7 +200,7 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
             reviewer.displayCardAnswer()
             advanceRobolectricLooper()
             captureNative("reviewer-vocabulary-back")
-            val back = reviewer.cardContent!!
+            val back = shadowOf(reviewer.webView!!).lastLoadDataWithBaseURL.data
             assertTrue(back.contains("playsound:q:0"), "FrontSide replay targets the original question audio")
             assertFalse(back.contains("playsound:a:"), "the answer does not enqueue a duplicate audio field")
             System.getenv("BOTANICAL_PREVIEW_DIR")?.let { folder ->
@@ -187,6 +209,80 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
                 File(folder, "reviewer-rendered-back.html").writeText(back)
             }
             assertEquals(before, snapshotLearningData())
+        }
+
+    @Test
+    fun `pronunciation feedback and clicks belong to their originating webview document and card`() =
+        runTest {
+            importLegacy()
+            val reviewer = ReviewerTest.startReviewer(this@DefaultDeckTemplateUpdaterTest)
+            val web = reviewer.webView!!
+
+            fun document() =
+                Regex("""<meta name="anki-review-audio" content="([^"]+)">""")
+                    .find(shadowOf(web).lastLoadDataWithBaseURL.data)!!
+                    .groupValues[1]
+            val player = reviewer.cardMediaPlayer
+            val front = document()
+            val previous = player.onQuestionSound!!
+            reviewer.displayCardAnswer()
+            val back = document()
+            assertTrue(back != front)
+            val current = player.onQuestionSound!!
+            current(SoundPlaybackState.PLAYING)
+            advanceRobolectricLooper()
+            val playing = shadowOf(web).lastEvaluatedJavascript
+            assertTrue(playing.contains(back) && playing.contains("PLAYING"))
+            previous(SoundPlaybackState.ERROR)
+            advanceRobolectricLooper()
+            assertEquals(playing, shadowOf(web).lastEvaluatedJavascript)
+
+            // Drive callbacks explicitly here; the player tests exercise real job replacement and cancellation.
+            player.setEnabled(false)
+            reviewer.handleUrlFromJavascript("playsound:q:0#$back")
+            val replay = player.onQuestionSound!!
+            assertTrue(current !== replay)
+            replay(SoundPlaybackState.LOADING)
+            advanceRobolectricLooper()
+            current(SoundPlaybackState.ERROR)
+            advanceRobolectricLooper()
+            assertFalse(shadowOf(web).lastEvaluatedJavascript.orEmpty().contains("'$back','ERROR'"))
+
+            val first = reviewer.currentCardId
+            reviewer.answerCard(Rating.EASY)
+            advanceRobolectricLooperUntil { reviewer.currentCardId != null && reviewer.currentCardId != first }
+            val next = document()
+            replay(SoundPlaybackState.ERROR)
+            advanceRobolectricLooper()
+            assertFalse(shadowOf(web).lastEvaluatedJavascript.orEmpty().contains("'$back','ERROR'"))
+            // Check the actual URL handler against an isolated player, leaving the real player owned by Reviewer.
+            val mocked = mockk<CardMediaPlayer>(relaxed = true)
+            reviewer.cardMediaPlayer = mocked
+            try {
+                reviewer.webViewClient!!.filterUrl("playsound:q:0#$back", web)
+                reviewer.webViewClient!!.filterUrl("playsound:q:0#$next", WebView(reviewer))
+                advanceRobolectricLooper()
+                coVerify(exactly = 0) { mocked.playOne(any(), any()) }
+                reviewer.webViewClient!!.filterUrl("playsound:q:0#$next", web)
+                advanceRobolectricLooper()
+                coVerify(exactly = 1) { mocked.playOne(any(), any()) }
+            } finally {
+                reviewer.cardMediaPlayer = player
+            }
+        }
+
+    @Test
+    fun `hidden audio preference leaves exact vocabulary documents without a replay control`() =
+        runTest {
+            importLegacy()
+            CollectionPreferences.setHideAudioPlayButtons(true)
+            val reviewer = ReviewerTest.startReviewer(this@DefaultDeckTemplateUpdaterTest)
+            for (answer in listOf(false, true)) {
+                if (answer) reviewer.displayCardAnswer()
+                val html = shadowOf(reviewer.webView!!).lastLoadDataWithBaseURL.data
+                assertTrue(html.contains("anki-review-audio"))
+                assertFalse(html.contains("href=playsound:"))
+            }
         }
 
     @Test
@@ -209,6 +305,7 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
             reviewer.displayCardAnswer()
             assertEquals(current.replaceFirst("front:", "back:"), marker())
             System.getenv("BOTANICAL_PREVIEW_DIR")?.let { folder ->
+                File(folder).mkdirs()
                 File(folder, "reviewer-paired-front.html").writeText(front)
                 File(folder, "reviewer-paired-back.html").writeText(actualHtml())
             }
@@ -227,6 +324,7 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
             }
             reviewer.displayCardAnswer()
             assertEquals(null, marker(), "a customized presentation cannot consume the question position")
+            assertFalse(actualHtml().contains("anki-review-audio"), "a customized template retains normal replay behavior")
         }
 
     @Test

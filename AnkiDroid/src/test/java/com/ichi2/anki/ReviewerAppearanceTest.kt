@@ -37,6 +37,7 @@ import com.ichi2.anki.settings.PrefsRepository
 import com.ichi2.anki.settings.enums.AppTheme
 import com.ichi2.anki.settings.enums.DayTheme
 import com.ichi2.anki.settings.enums.NightTheme
+import com.ichi2.anki.unitstudy.UnitStudyService
 import com.ichi2.testutils.dispatchInsets
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -57,6 +58,20 @@ import java.time.Duration
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReviewerAppearanceTest : RobolectricTest() {
     override fun getCollectionStorageMode() = CollectionStorageMode.IN_MEMORY_WITH_MEDIA
+
+    @Test
+    fun `reviewer title uses the selected managed unit for a tagged ordinary note`() =
+        runTest {
+            val deck = addDeck("Tagged ordinary deck")
+            val type = addStandardNoteType("Tagged ordinary note", arrayOf("Front", "Back"), "{{Front}}", "{{Back}}")
+            val note = addNoteUsingNoteTypeName(type, "word", "meaning")
+            note.tags.add("Unit::2")
+            col.updateNote(note)
+            col.setDeck(listOf(note.firstCard().id), deck)
+            UnitStudyService().start(deck, 2)
+            val reviewer = ReviewerTest.startReviewer(this@ReviewerAppearanceTest)
+            assertEquals(reviewer.getString(R.string.unit_study_unit, 2), reviewer.supportActionBar?.title)
+        }
 
     @Test
     fun `front back and rebuilt WebView keep the selected surface and inset listener`() {

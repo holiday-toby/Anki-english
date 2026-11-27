@@ -8,6 +8,8 @@ import android.graphics.Rect
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.graphics.Insets
@@ -46,6 +48,101 @@ import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class UnitStudyActivityTest : RobolectricTest() {
+    @Test
+    fun `dismissed committed selector refreshes the path and preserves its draft`() =
+        runTest {
+            val source = source(3)
+            UnitStudyService().start(source, 1)
+            val controller =
+                Robolectric
+                    .buildActivity(
+                        UnitStudyActivity::class.java,
+                        UnitStudyActivity.intent(targetContext, source),
+                    ).setup()
+            saveControllerForCleanup(controller)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val path = controller.get()
+            path.model.select(3)
+            path.findViewById<View>(R.id.unit_path_choose).performClick()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val sheet =
+                path.supportFragmentManager.fragments
+                    .filterIsInstance<UnitStudyDialog>()
+                    .single()
+            sheet.viewModel.select(2)
+            withBlockedCollectionQueue { release ->
+                sheet.viewModel.startInScope()
+                advanceUntilIdle()
+                assertTrue(sheet.viewModel.ui.value.busy)
+                sheet.dismissNow()
+                assertEquals(
+                    1,
+                    path.model.ui.value.data
+                        ?.activeSession
+                        ?.unitNumber,
+                )
+                release()
+                withCol { Unit }
+                advanceRobolectricLooperUntil(lazyMessage = { "path still displays the previous session" }) {
+                    advanceUntilIdle()
+                    path.model.ui.value.data
+                        ?.activeSession
+                        ?.unitNumber == 2
+                }
+            }
+            assertEquals(3, path.model.selectedUnit)
+            assertNull(shadowOf(path).nextStartedActivityForResult)
+        }
+
+    @Test
+    fun `path nodes expose named selection buttons and activation only changes the draft`() =
+        runTest {
+            val source = source(2)
+            val controller =
+                Robolectric
+                    .buildActivity(
+                        UnitStudyActivity::class.java,
+                        UnitStudyActivity.intent(targetContext, source),
+                    ).setup()
+            saveControllerForCleanup(controller)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val path = controller.get()
+            val list = path.findViewById<UnitStudyList>(R.id.unit_path_list)
+
+            fun node(number: Int): View {
+                list.layoutAt(360, 600)
+                return assertNotNull(list.findViewHolderForItemId(number.toLong())).itemView
+            }
+
+            fun checkNode(
+                number: Int,
+                selected: Boolean,
+                enabled: Boolean,
+            ) {
+                val info = node(number).createAccessibilityNodeInfo()
+                assertEquals(Button::class.java.name, info.className)
+                assertEquals(path.getString(R.string.unit_study_unit, number), info.contentDescription)
+                assertEquals(selected, info.isSelected)
+                assertEquals(enabled, info.isEnabled)
+                assertTrue(info.isClickable)
+            }
+            checkNode(1, true, true)
+            checkNode(2, false, true)
+            assertTrue(node(2).performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+            advanceUntilIdle()
+            checkNode(2, true, true)
+            assertNull(UnitStudyService().load(source).activeSession)
+            assertNull(shadowOf(path).nextStartedActivityForResult)
+            list.render(
+                path.model.ui.value
+                    .copy(busy = true),
+            )
+            checkNode(2, true, false)
+        }
+
     @Test
     fun `path draft survives recreation and an actual reviewer return permits another explicit start`() =
         runTest {

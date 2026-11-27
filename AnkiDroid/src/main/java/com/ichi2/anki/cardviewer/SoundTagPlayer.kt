@@ -63,12 +63,13 @@ class SoundTagPlayer(
     suspend fun play(
         tag: SoundOrVideoTag,
         mediaErrorListener: MediaErrorListener?,
+        onStarted: (() -> Unit)? = null,
     ) {
         val tagType = tag.getType()
         suspendCancellableCoroutine { continuation ->
             Timber.d("Playing SoundOrVideoTag")
             when (tagType) {
-                SoundOrVideoTag.Type.AUDIO -> playSound(continuation, tag, mediaErrorListener)
+                SoundOrVideoTag.Type.AUDIO -> playSound(continuation, tag, mediaErrorListener, onStarted)
                 SoundOrVideoTag.Type.VIDEO -> playVideo(continuation, tag)
             }
         }
@@ -87,6 +88,7 @@ class SoundTagPlayer(
         continuation: CancellableContinuation<Unit>,
         tag: SoundOrVideoTag,
         mediaErrorListener: MediaErrorListener?,
+        onStarted: (() -> Unit)?,
     ) {
         requireNewMediaPlayer().apply {
             continuation.invokeOnCancellation {
@@ -134,6 +136,7 @@ class SoundTagPlayer(
                 continuation.ensureActive()
                 Timber.d("starting sound tag")
                 start()
+                onStarted?.invoke()
             } else {
                 Timber.d("unable to get audio focus, cancelling work")
                 continuation.cancel()

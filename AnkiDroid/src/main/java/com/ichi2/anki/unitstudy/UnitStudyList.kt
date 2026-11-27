@@ -11,6 +11,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -255,6 +256,8 @@ internal class UnitStudyList(
     }
 
     private inner class Node : LinearLayout(context) {
+        override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
+
         val medallion = FrameLayout(context)
         private val icon = ImageView(context).apply { setImageResource(R.drawable.ic_unit_book) }
         private val mark = checkMark()

@@ -12,6 +12,10 @@ if (testCard) {
         meta.name = "anki-review-viewport";
         meta.content = side + ":" + params.get("token");
         document.head.appendChild(meta);
+        const audio = document.createElement("meta");
+        audio.name = "anki-review-audio";
+        audio.content = side + "-" + params.get("token");
+        document.head.appendChild(audio);
     }
     document.write('<script src="../../AnkiDroid/src/main/assets/scripts/card.js"><\/script>');
 }
@@ -22,6 +26,7 @@ if (testCard) {
 if (testCard) {
     document.body.className = "card";
     document.body.innerHTML = '<p style="height: 800px">Word and IPA</p><a href="#replay">Replay</a>' +
+        '<div class="shanghai-audio"><a class="replay-button" href="playsound:q:0"><span>Replay</span></a></div>' +
         '<p ' + (params.has("anchor") ? 'id="answer"' : "") + '>Meaning</p><div style="height: 650px"></div>';
 } else {
     runTransition();
@@ -80,6 +85,21 @@ async function runTransition() {
         await load(null, null, 220, true);
         check(view.scrollY > 0 && Math.abs(view.document.getElementById("answer").getBoundingClientRect().top) <= 1,
               "An ordinary template lost its answer anchor");
+        check(!view.document.querySelector(".shanghai-audio [role=button]"), "A custom template received managed audio behavior");
+        await load("front", token, 360);
+        const audio = view.document.querySelector(".shanghai-audio [role=button]");
+        check(audio?.getAttribute("aria-label") === "英音 · 朗读", "Missing named pronunciation button");
+        const frontDocument = "front-" + token;
+        check(audio.getAttribute("href") === "playsound:q:0#" + frontDocument, "Lost the original offline target");
+        const phases = { LOADING: "英音 · 加载中", PLAYING: "英音 · 播放中", ERROR: "英音失败 · 重试", IDLE: "英音 · 朗读" };
+        for (const [phase, label] of Object.entries(phases)) {
+            view.setReviewerAudioState(frontDocument, phase);
+            check(audio.getAttribute("aria-label") === label && audio.textContent.includes(label), "Missing " + phase + " feedback");
+        }
+        await load("back", token, 220);
+        view.setReviewerAudioState(frontDocument, "ERROR");
+        check(view.document.querySelector(".shanghai-audio [role=button]")?.getAttribute("aria-label") === phases.IDLE,
+              "A late front event changed the answer");
         result.textContent = "PASS";
     } catch (err) {
         result.textContent = "FAIL: " + err.message;

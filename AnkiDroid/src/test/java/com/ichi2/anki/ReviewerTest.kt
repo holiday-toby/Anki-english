@@ -5,6 +5,7 @@ package com.ichi2.anki
 
 import android.app.Application
 import android.content.Intent
+import android.provider.Settings
 import android.text.InputType
 import android.view.Menu
 import android.view.View
@@ -12,9 +13,11 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import androidx.annotation.CheckResult
+import androidx.appcompat.widget.Toolbar
 import androidx.core.content.edit
 import androidx.core.content.getSystemService
 import androidx.core.os.BundleCompat
+import androidx.core.view.children
 import androidx.core.view.iterator
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -63,7 +66,6 @@ import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertTrue
 import org.hamcrest.MatcherAssert.assertThat
 import org.hamcrest.Matchers.containsString
-import org.hamcrest.Matchers.empty
 import org.hamcrest.Matchers.equalTo
 import org.hamcrest.Matchers.not
 import org.hamcrest.Matchers.nullValue
@@ -156,12 +158,16 @@ class ReviewerTest : RobolectricTest() {
     }
 
     @Test
-    fun `saved bottom nav preference does not show a back icon on split pane layouts`() =
+    fun `split pane review keeps a working back arrow with bottom nav enabled`() =
         withBooleanPreference(R.string.dev_bottom_nav_key, true) {
             RuntimeEnvironment.setQualifiers("sw600dp")
             val reviewer = startReviewer(withCards = 1)
             assertFalse(reviewer.resources.getBoolean(R.bool.bottom_navigation_available))
-            assertTrue(reviewer.drawerToggle.isDrawerIndicatorEnabled)
+            assertFalse(reviewer.drawerToggle.isDrawerIndicatorEnabled)
+            val toolbar = reviewer.findViewById<Toolbar>(R.id.toolbar)
+            assertTrue(toolbar.navigationIcon != null)
+            toolbar.children.first { it.contentDescription == toolbar.navigationContentDescription }.performClick()
+            assertTrue(reviewer.isFinishing)
         }
 
     @Test
@@ -298,35 +304,22 @@ class ReviewerTest : RobolectricTest() {
 
     @Test
     @Flaky(os = OS.WINDOWS, "Issue 14308")
-    fun nothingAppearsInAppBarIfAllAppBarButtonsAreDisabled() {
+    fun `disabled reviewer actions leave only drawer navigation available`() {
+        Settings.Global.putFloat(targetContext.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+        addBasicNote()
         disableAllReviewerAppBarButtons()
-
         val reviewer = startReviewer(ReviewerForMenuItems::class.java)
-
-        val visibleButtons: List<String> = reviewer.getVisibleButtonNames()
-
-        assertThat(
-            "No menu items should be visible if all are disabled in Settings - Reviewer - App Bar Buttons",
-            visibleButtons,
-            empty(),
-        )
+        assertEquals(setOf(R.id.action_open_navigation_drawer), reviewer.visibleActionIds())
+        reviewer.onOptionsItemSelected(reviewer.menu!!.findItem(R.id.action_open_navigation_drawer))
+        assertTrue(reviewer.isDrawerOpen)
     }
 
     @Test
-    fun onlyDisableWhiteboardAppearsInAppBarIfAllAppBarButtonsAreDisabledWithWhiteboard() {
+    fun `enabled whiteboard can still be disabled alongside drawer navigation`() {
         disableAllReviewerAppBarButtons()
-
         val reviewer = startReviewer(ReviewerForMenuItems::class.java)
-
         toggleWhiteboard(reviewer)
-
-        val visibleButtons = reviewer.getVisibleButtonNamesExcept(R.id.action_toggle_whiteboard)
-
-        assertThat(
-            "No menu items should be visible if all are disabled in Settings - Reviewer - App Bar Buttons",
-            visibleButtons,
-            empty(),
-        )
+        assertEquals(setOf(R.id.action_open_navigation_drawer, R.id.action_toggle_whiteboard), reviewer.visibleActionIds())
     }
 
     @Test
@@ -670,21 +663,13 @@ class ReviewerTest : RobolectricTest() {
             return super.onCreateOptionsMenu(menu)
         }
 
-        fun getVisibleButtonNames(): List<String> = getVisibleButtonNamesExcept()
-
-        fun getVisibleButtonNamesExcept(vararg doNotReturn: Int): List<String> {
-            val visibleButtons = arrayListOf<String>()
-            val toSkip = hashSetOf(*doNotReturn.toTypedArray())
-            for (item in menu!!) {
-                if (toSkip.contains(item.itemId)) {
-                    continue
-                }
-                if (item.isVisible) {
-                    visibleButtons.add(item.title.toString())
-                }
-            }
-            return visibleButtons
-        }
+        fun visibleActionIds(): Set<Int> =
+            menu!!
+                .iterator()
+                .asSequence()
+                .filter { it.isVisible }
+                .map { it.itemId }
+                .toSet()
     }
 
     companion object {
