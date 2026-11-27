@@ -2,11 +2,11 @@
 package com.ichi2.anki.unitstudy
 
 import android.view.View
-import android.widget.RadioButton
-import android.widget.ScrollView
-import androidx.appcompat.app.AlertDialog
+import android.widget.TextView
 import androidx.fragment.app.testing.FragmentScenario
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.ichi2.anki.R
 import com.ichi2.anki.RobolectricTest
 import com.ichi2.anki.contextmenu.DeckPickerMenuContentProvider
@@ -81,28 +81,57 @@ class UnitStudyDialogTest : RobolectricTest() {
                             advanceUntilIdle()
                             advanceRobolectricLooper()
                             scenario.onFragment { fragment ->
-                                val dialog = fragment.requireDialog() as AlertDialog
-                                val scroll = descendants(dialog.window!!.decorView).filterIsInstance<ScrollView>().first()
+                                val dialog = fragment.requireDialog() as BottomSheetDialog
+                                val root = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)!!
                                 val density = fragment.resources.displayMetrics.density
-                                val width = (240 * density).toInt()
-                                scroll.measure(
-                                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                                    View.MeasureSpec.makeMeasureSpec((220 * density).toInt(), View.MeasureSpec.EXACTLY),
+                                root.measure(
+                                    View.MeasureSpec.makeMeasureSpec((280 * density).toInt(), View.MeasureSpec.EXACTLY),
+                                    View.MeasureSpec.makeMeasureSpec((550 * density).toInt(), View.MeasureSpec.EXACTLY),
                                 )
-                                scroll.layout(0, 0, scroll.measuredWidth, scroll.measuredHeight)
-                                val rows = descendants(scroll).filterIsInstance<RadioButton>().toList()
-                                assertEquals(3, rows.size)
-                                assertTrue(rows.all { it.measuredHeight >= (48 * density).toInt() })
-                                assertTrue(rows.drop(1).all { it.layout.lineCount > 1 })
-                                assertTrue(scroll.getChildAt(0).measuredHeight > scroll.measuredHeight)
-                                scroll.fullScroll(View.FOCUS_DOWN)
-                                assertTrue(scroll.scrollY > 0)
+                                root.layout(0, 0, root.measuredWidth, root.measuredHeight)
+                                val grid = descendants(root).filterIsInstance<RecyclerView>().single()
+                                val buttons =
+                                    descendants(
+                                        grid,
+                                    ).filterIsInstance<TextView>().filter { it.text.toString() in setOf("2", "10") }.toList()
+                                assertEquals(2, buttons.size)
+                                assertTrue(buttons.all { it.height >= (48 * density).toInt() && it.layout.getEllipsisCount(0) == 0 })
+                                assertTrue(grid.height >= (48 * density).toInt())
+                                val start =
+                                    descendants(root).filterIsInstance<TextView>().single {
+                                        it.text ==
+                                            fragment.getString(R.string.unit_study_start)
+                                    }
+                                assertTrue(start.isShown && start.height >= (48 * density).toInt())
                             }
                         }
                 }
             } finally {
                 RuntimeEnvironment.setFontScale(1f)
             }
+        }
+
+    @Test
+    fun `closing sheet after choosing another unit leaves the real session intact`() =
+        runTest {
+            val source = vocabulary()
+            val service = UnitStudyService()
+            service.start(source, 2)
+            val before = service.load(source)
+            val arguments = UnitStudyDialog.newInstance(source).arguments
+            FragmentScenario.launch(UnitStudyDialog::class.java, arguments, R.style.Theme_Light).use { scenario ->
+                advanceUntilIdle()
+                advanceRobolectricLooper()
+                scenario.onFragment {
+                    val dialog = it.requireDialog() as BottomSheetDialog
+                    it.viewModel.select(10)
+                    assertEquals(10, it.viewModel.selectedUnit)
+                    dialog.cancel()
+                }
+                advanceUntilIdle()
+                advanceRobolectricLooper()
+            }
+            assertEquals(before.activeSession, service.load(source).activeSession)
         }
 
     private fun vocabulary(): Long {

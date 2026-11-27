@@ -4,25 +4,24 @@ package com.ichi2.anki.unitstudy
 import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Bundle
-import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.TextView
-import androidx.appcompat.app.AlertDialog
-import androidx.core.view.isVisible
+import androidx.core.os.bundleOf
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import anki.collection.OpChanges
-import com.google.android.material.button.MaterialButton
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.ichi2.anki.R
 import com.ichi2.anki.analytics.AnalyticsDialogFragment
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.observability.ChangeManager
+import com.ichi2.anki.ui.botanical.BotanicalTheme
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -30,17 +29,9 @@ internal class UnitStudyDialog :
     AnalyticsDialogFragment(),
     ChangeManager.Subscriber {
     internal val viewModel: UnitStudyViewModel by viewModels()
-    private lateinit var content: LinearLayout
-    private lateinit var source: TextView
-    private lateinit var status: TextView
-    private lateinit var rows: RadioGroup
-    private lateinit var start: MaterialButton
-    private lateinit var resume: MaterialButton
-    private lateinit var finish: MaterialButton
-    private lateinit var retry: MaterialButton
+    private val deck get() = requireArguments().getLong("deck")
     private var delivered = false
     private var observer: Job? = null
-    private val requestedDeck get() = requireArguments().getLong("deck")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,122 +39,87 @@ internal class UnitStudyDialog :
     }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val context = requireContext()
-        val padding = (24 * resources.displayMetrics.density).toInt()
-        content =
-            LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(padding, padding / 2, padding, padding / 2)
+        val dialog = BottomSheetDialog(requireContext())
+        val context = dialog.context
+        val colors = BotanicalTheme.colors(context)
+        val header =
+            MaterialToolbar(context).apply {
+                title = getString(R.string.unit_path_select)
+                setTitleTextColor(colors.text)
+                setSubtitleTextColor(colors.secondary)
+                menu.add(R.string.unit_path_close).apply {
+                    setIcon(R.drawable.close_icon)
+                    icon?.mutate()?.setTint(colors.text)
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+                    setOnMenuItemClickListener {
+                        dialog.cancel()
+                        true
+                    }
+                }
             }
-
-        fun text() = TextView(context).also { content.addView(it) }
-        source = text()
-        rows = RadioGroup(context).also { content.addView(it) }
-        text().setText(R.string.unit_study_quota_notice)
-        status = text().apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE }
-
-        fun button(
-            label: Int,
-            action: suspend () -> Unit,
-        ) = MaterialButton(context).apply {
-            setText(label)
-            minimumHeight = (48 * resources.displayMetrics.density).toInt()
-            isSingleLine = false
-            content.addView(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            setOnClickListener { lifecycleScope.launch { action() } }
+        val grid = UnitStudyList(context, colors, grid = true, viewModel::select)
+        val footer = UnitStudyFooter(context, colors, true, viewModel, ::load)
+        val root =
+            LinearLayout(context).apply {
+                id = R.id.unit_path_sheet_body
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(colors.page)
+                addView(header, LinearLayout.LayoutParams(-1, -2))
+                addView(UnitStudyBody(context, grid, footer), LinearLayout.LayoutParams(-1, 0, 1f))
+            }
+        ViewCompat.setAccessibilityPaneTitle(root, getString(R.string.unit_path_select))
+        dialog.setContentView(root)
+        dialog.behavior.apply {
+            state = BottomSheetBehavior.STATE_EXPANDED
+            skipCollapsed = true
         }
-        start = button(R.string.unit_study_start) { viewModel.startInScope() }
-        resume = button(R.string.unit_study_start) { viewModel.resumeInScope() }
-        finish = button(R.string.unit_study_finish) { viewModel.finishInScope() }
-        retry = button(R.string.unit_study_retry) { viewModel.load(requestedDeck) }
-        return AlertDialog
-            .Builder(context)
-            .setTitle(R.string.unit_study_title)
-            .setView(ScrollView(context).apply { addView(content) })
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-    }
+        dialog.setOnShowListener {
+            val sheet = dialog.findViewById<ViewGroup>(com.google.android.material.R.id.design_bottom_sheet) ?: return@setOnShowListener
+            val parent = sheet.parent as ViewGroup
 
-    override fun onStart() {
-        super.onStart()
-        lifecycleScope.launch { viewModel.load(requestedDeck) }
+            fun resize() {
+                val insets =
+                    ViewCompat
+                        .getRootWindowInsets(
+                            parent,
+                        )?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+                val available = parent.height - (insets?.top ?: 0)
+                if (available <= 0) return
+                val height = available - minOf(context.px(48), available / 12)
+                if (sheet.layoutParams.height != height) sheet.layoutParams = sheet.layoutParams.apply { this.height = height }
+                root.setPadding(insets?.left ?: 0, 0, insets?.right ?: 0, insets?.bottom ?: 0)
+            }
+            parent.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> resize() }
+            resize()
+        }
         observer?.cancel()
         observer =
             lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    viewModel.ui.collect { state ->
-                        render(state)
-                        if (state.resultReady) {
-                            viewModel.takeResult()?.let { result ->
+                    viewModel.ui.collect { ui ->
+                        header.subtitle = ui.data?.let { getString(R.string.unit_path_units, it.sourceDeckName, it.units.size) }
+                        grid.render(ui)
+                        footer.render(ui)
+                        if (ui.resultReady) {
+                            viewModel.takeResult()?.let {
                                 delivered = true
-                                parentFragmentManager.setFragmentResult(REQUEST_KEY, result.toBundle())
+                                parentFragmentManager.setFragmentResult(REQUEST_KEY, it.toBundle())
                                 dismiss()
                             }
                         }
                     }
                 }
             }
+        return dialog
     }
 
-    private fun render(state: UnitStudyUi) {
-        val data = state.data
-        source.text = data?.sourceDeckName.orEmpty()
-        rows.removeAllViews()
+    override fun onStart() {
+        super.onStart()
+        load()
+    }
 
-        fun row(
-            number: Int,
-            label: String,
-            enabled: Boolean = true,
-        ) {
-            rows.addView(
-                RadioButton(requireContext()).apply {
-                    id = View.generateViewId()
-                    text = label
-                    minimumHeight = (48 * resources.displayMetrics.density).toInt()
-                    isSingleLine = false
-                    isChecked = state.selectedUnit == number
-                    isEnabled = enabled && !state.loading && !state.busy
-                    setOnClickListener { viewModel.select(number) }
-                },
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            )
-        }
-        row(0, getString(R.string.unit_study_all))
-        data?.units?.forEach { unit ->
-            row(
-                unit.number,
-                getString(R.string.unit_study_unit, unit.number) + "\n" +
-                    resources.getQuantityString(R.plurals.unit_study_total, unit.totalCards, unit.totalCards) + " · " +
-                    resources.getQuantityString(R.plurals.unit_study_new, unit.newCards, unit.newCards) + " · " +
-                    resources.getQuantityString(R.plurals.unit_study_due, unit.dueCards, unit.dueCards),
-                unit.newCards + unit.dueCards > 0 || data.activeSession?.unitNumber == unit.number,
-            )
-        }
-        status.text =
-            when {
-                state.loading || state.busy -> getString(R.string.unit_study_loading)
-                state.failed -> getString(R.string.unit_study_error)
-                state.error == UnitStudyFailure.INVALID_SOURCE -> getString(R.string.unit_study_invalid)
-                state.error == UnitStudyFailure.EXTERNALLY_MODIFIED -> getString(R.string.unit_study_modified)
-                state.error == UnitStudyFailure.EMPTY || data?.units.isNullOrEmpty() -> getString(R.string.unit_study_empty)
-                data.units.none { it.newCards + it.dueCards > 0 } -> getString(R.string.unit_study_empty)
-                else -> ""
-            }
-        val ready = data != null && !state.loading && !state.busy
-        start.isEnabled = ready && (
-            state.selectedUnit == 0 ||
-                data.units.any {
-                    it.number == state.selectedUnit && (it.newCards + it.dueCards > 0 || data.activeSession?.unitNumber == it.number)
-                }
-        )
-        resume.isVisible = data?.activeSession?.remainingCards?.let { it > 0 } == true
-        resume.isEnabled = ready
-        resume.text = getString(R.string.unit_study_resume, data?.activeSession?.unitNumber ?: 0)
-        finish.isVisible = data?.activeSession != null
-        finish.isEnabled = ready
-        retry.isVisible = state.error != null || state.failed
-        retry.isEnabled = !state.loading && !state.busy
+    private fun load() {
+        lifecycleScope.launch { viewModel.load(deck, arguments?.getInt("initial", -1)?.takeIf { it >= 0 }, arguments?.getString("token")) }
     }
 
     override fun onCancel(dialog: DialogInterface) {
@@ -172,20 +128,34 @@ internal class UnitStudyDialog :
     }
 
     override fun onDismiss(dialog: DialogInterface) {
-        if (!delivered && activity?.isChangingConfigurations != true) viewModel.cancel()
+        if (isAdded && activity?.isChangingConfigurations != true) {
+            if (!delivered) viewModel.cancel()
+            parentFragmentManager.setFragmentResult(CLOSED, Bundle.EMPTY)
+        }
         super.onDismiss(dialog)
+    }
+
+    override fun onDestroy() {
+        ChangeManager.unsubscribe(this)
+        super.onDestroy()
     }
 
     override fun opExecuted(
         changes: OpChanges,
         handler: Any?,
     ) {
-        if (isAdded && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) lifecycleScope.launch { viewModel.load(requestedDeck) }
+        if (isAdded && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) load()
     }
 
     companion object {
         const val REQUEST_KEY = "unitStudyResult"
+        const val CLOSED = "unitStudySelectorClosed"
 
-        fun newInstance(deckId: DeckId) = UnitStudyDialog().apply { arguments = Bundle().apply { putLong("deck", deckId) } }
+        @JvmOverloads
+        fun newInstance(
+            deckId: DeckId,
+            selected: Int? = null,
+            token: String? = null,
+        ) = UnitStudyDialog().apply { arguments = bundleOf("deck" to deckId, "initial" to (selected ?: -1), "token" to token) }
     }
 }

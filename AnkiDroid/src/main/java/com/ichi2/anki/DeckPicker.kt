@@ -196,10 +196,11 @@ import com.ichi2.anki.ui.animations.fadeOut
 import com.ichi2.anki.ui.internationalization.sentenceCase
 import com.ichi2.anki.ui.windows.permissions.PermissionsActivity
 import com.ichi2.anki.unitstudy.UnitStudyAction
+import com.ichi2.anki.unitstudy.UnitStudyActivity
 import com.ichi2.anki.unitstudy.UnitStudyCollectionIdentity
-import com.ichi2.anki.unitstudy.UnitStudyDialog
 import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
 import com.ichi2.anki.unitstudy.registerUnitStudyResultHandler
+import com.ichi2.anki.unitstudy.starterUnitLanding
 import com.ichi2.anki.utils.Destination
 import com.ichi2.anki.utils.ShortcutUtils
 import com.ichi2.anki.utils.ext.dismissAllDialogFragments
@@ -508,6 +509,7 @@ open class DeckPicker :
     // ANDROID ACTIVITY METHODS
     // ----------------------------------------------------------------------------
 
+    private var unitLandingShown = false
     private var starterDeckRequestConsumed = false
     private var starterDeckRetryPending = false
 
@@ -519,6 +521,7 @@ open class DeckPicker :
         }
 
         super.onCreate(savedInstanceState)
+        unitLandingShown = savedInstanceState?.getBoolean(STATE_UNIT_LANDING_SHOWN) ?: false
         starterDeckRequestConsumed = savedInstanceState?.getBoolean(STATE_STARTER_DECK_REQUEST_CONSUMED) ?: false
         starterDeckRetryPending = savedInstanceState?.getBoolean(STATE_STARTER_DECK_RETRY_PENDING) ?: false
         enableEdgeToEdge(
@@ -1129,7 +1132,8 @@ open class DeckPicker :
                 dismissAllDialogFragments()
             }
             DeckPickerContextMenuOption.UNIT_STUDY -> {
-                showDialogFragment(UnitStudyDialog.newInstance(deckId))
+                unitLandingShown = true
+                startActivity(UnitStudyActivity.intent(this, deckId))
             }
             DeckPickerContextMenuOption.CUSTOM_STUDY -> {
                 Timber.i("ContextMenu: Custom study option selected")
@@ -1677,6 +1681,7 @@ open class DeckPicker :
 
     public override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_UNIT_LANDING_SHOWN, unitLandingShown)
         outState.putBoolean(STATE_STARTER_DECK_REQUEST_CONSUMED, starterDeckRequestConsumed)
         outState.putBoolean(STATE_STARTER_DECK_RETRY_PENDING, starterDeckRetryPending)
         outState.putBoolean("mIsFABOpen", floatingActionMenu.isFABOpen)
@@ -1984,11 +1989,25 @@ open class DeckPicker :
      */
     private fun onFinishedStartup() {
         launchCatchingTask {
-            if (!automaticSync()) {
-                BackupPromptDialog.showIfAvailable(this@DeckPicker)
+            if (!automaticSync() && !BackupPromptDialog.showIfAvailable(this@DeckPicker)) {
+                if (canOpenUnitLanding()) {
+                    val landing = starterUnitLanding() ?: return@launchCatchingTask
+                    if (canOpenUnitLanding() && landing.isCurrent()) {
+                        unitLandingShown = true
+                        startActivity(UnitStudyActivity.intent(this@DeckPicker, landing.source))
+                    }
+                }
             }
         }
     }
+
+    private fun canOpenUnitLanding(): Boolean =
+        !unitLandingShown && !starterDeckRetryPending && binding.studyoptionsFragment == null &&
+            !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+            !supportFragmentManager.isStateSaved && supportFragmentManager.backStackEntryCount == 0 &&
+            supportFragmentManager.fragments.none { it is androidx.fragment.app.DialogFragment && it.isAdded } &&
+            intent.data == null && (intent.action == null || intent.action == Intent.ACTION_MAIN) &&
+            !intent.hasExtra(EXTRA_SYNC_FROM_LOGIN)
 
     private fun showCollectionErrorDialog() {
         dialogHandler.sendMessage(CollectionLoadingErrorDialog().toMessage())
@@ -2675,6 +2694,7 @@ open class DeckPicker :
         /** Requests the starter deck when setting up a new local collection. */
         const val EXTRA_INSTALL_STARTER_DECK = "installStarterDeck"
 
+        private const val STATE_UNIT_LANDING_SHOWN = "unitLandingShown"
         private const val STATE_STARTER_DECK_REQUEST_CONSUMED = "starterDeckRequestConsumed"
         private const val STATE_STARTER_DECK_RETRY_PENDING = "starterDeckRetryPending"
 

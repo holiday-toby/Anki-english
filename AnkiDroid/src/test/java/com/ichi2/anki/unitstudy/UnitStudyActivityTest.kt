@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.ichi2.anki.unitstudy
+
+import android.app.Activity
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.core.view.children
+import androidx.core.view.drawToBitmap
+import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ichi2.anki.R
+import com.ichi2.anki.Reviewer
+import com.ichi2.anki.RobolectricTest
+import com.ichi2.anki.settings.PrefsRepository
+import com.ichi2.anki.settings.enums.AppTheme
+import com.ichi2.anki.settings.enums.DayTheme
+import com.ichi2.anki.settings.enums.NightTheme
+import com.ichi2.anki.ui.botanical.BotanicalTheme
+import com.ichi2.themes.Themes
+import kotlinx.coroutines.test.advanceUntilIdle
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@RunWith(AndroidJUnit4::class)
+class UnitStudyActivityTest : RobolectricTest() {
+    @Test
+    fun `path draft survives recreation and an actual reviewer return permits another explicit start`() =
+        runTest {
+            val source = source(10)
+            val service = UnitStudyService()
+            service.start(source, 2)
+            val before = service.load(source)
+            val controller =
+                Robolectric
+                    .buildActivity(
+                        UnitStudyActivity::class.java,
+                        UnitStudyActivity.intent(targetContext, source),
+                    ).setup()
+            saveControllerForCleanup(controller)
+            val original = controller.get()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val list = original.findViewById<RecyclerView>(R.id.unit_path_list)
+            list.layoutAt(360, 600)
+            list.scrollToPosition(9)
+            list.layoutAt(360, 600)
+            assertNotNull(list.findViewHolderForItemId(10)).itemView.performClick()
+            assertEquals(10, original.model.selectedUnit)
+            assertEquals(before.activeSession, service.load(source).activeSession)
+
+            controller.configurationChange(
+                Configuration(original.resources.configuration).apply {
+                    orientation =
+                        Configuration.ORIENTATION_LANDSCAPE
+                },
+            )
+            val path = controller.get()
+            assertNotSame(original, path)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            assertEquals(10, path.model.selectedUnit)
+            val start = path.findViewById<View>(R.id.unit_path_start)
+            start.performClick()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val shadow = shadowOf(path)
+            val launch = assertNotNull(shadow.nextStartedActivityForResult)
+            assertEquals(Reviewer::class.java.name, launch.intent.component?.className)
+            assertEquals(10, service.load(source).activeSession?.unitNumber)
+            controller
+                .pause()
+                .stop()
+                .start()
+                .resume()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            assertNull(shadow.nextStartedActivityForResult)
+            assertFalse(start.isEnabled)
+            path.activityResultRegistry.dispatchResult(launch.requestCode, Activity.RESULT_CANCELED, null)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            assertTrue(start.isEnabled)
+            assertNull(shadow.nextStartedActivityForResult)
+            start.performClick()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            assertEquals(Reviewer::class.java.name, assertNotNull(shadow.nextStartedActivityForResult).intent.component?.className)
+            assertNull(shadow.nextStartedActivityForResult)
+        }
+
+    @Test
+    fun `fresh path restores the last draft for this source without starting a session`() =
+        runTest {
+            val source = source(3)
+
+            fun open() = Robolectric.buildActivity(UnitStudyActivity::class.java, UnitStudyActivity.intent(targetContext, source)).setup()
+            val first = open()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val list = first.get().findViewById<RecyclerView>(R.id.unit_path_list)
+            list.layoutAt(360, 600)
+            assertNotNull(list.findViewHolderForItemId(3)).itemView.performClick()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            assertEquals(3, first.get().model.selectedUnit)
+            first.pause().stop().destroy()
+            val second = open()
+            saveControllerForCleanup(second)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            assertEquals(3, second.get().model.selectedUnit)
+            assertNull(UnitStudyService().load(source).activeSession)
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w360dp-h740dp-mdpi")
+    fun `native path and sheet keep measured controls visible in portrait and landscape`() =
+        runTest {
+            val source = source(30)
+            val controller =
+                Robolectric
+                    .buildActivity(
+                        UnitStudyActivity::class.java,
+                        UnitStudyActivity.intent(targetContext, source),
+                    ).setup()
+            saveControllerForCleanup(controller)
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val activity = controller.get()
+            val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+            root.layoutAt(360, 700)
+            val path = root.findViewById<RecyclerView>(R.id.unit_path_list)
+            assertNotNull(path.findViewHolderForItemId(2)).itemView.performClick()
+            advanceUntilIdle()
+            root.layoutAt(360, 700)
+            assertEquals(2, activity.model.selectedUnit)
+            val start = root.findViewById<View>(R.id.unit_path_start)
+            assertVisibleInside(root, start)
+            assertTrue(start.height >= activity.px(56))
+            capture(root, "unit-path")
+            root.findViewById<View>(R.id.unit_path_choose).performClick()
+            activity.supportFragmentManager.executePendingTransactions()
+            advanceUntilIdle()
+            advanceRobolectricLooper()
+            val sheet =
+                activity.supportFragmentManager.fragments
+                    .filterIsInstance<UnitStudyDialog>()
+                    .single()
+            val content = sheet.requireDialog().findViewById<ViewGroup>(R.id.unit_path_sheet_body)!!
+            val grid = content.findViewById<RecyclerView>(R.id.unit_path_list)
+            val action = content.findViewById<View>(R.id.unit_path_start)
+            content.layoutAt(360, 620)
+            assertEquals(5, (grid.layoutManager as GridLayoutManager).spanCount)
+            assertEquals(2, sheet.viewModel.selectedUnit)
+            capture(content, "unit-selector")
+            for ((width, height) in listOf(360 to 620, 640 to 282)) {
+                content.layoutAt(width, height)
+                assertVisibleInside(content, action)
+                assertVisibleInside(content, grid)
+                assertTrue(grid.height >= activity.px(48))
+                assertTrue(action.height >= activity.px(56))
+                val cell = assertNotNull(grid.findViewHolderForItemId(2))
+                val button = (cell.itemView as ViewGroup).children.filterIsInstance<TextView>().single()
+                assertTrue(button.width >= activity.px(48))
+                assertTrue(button.height >= activity.px(48))
+                assertTrue(button.layout.getEllipsisCount(0) == 0)
+            }
+        }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "zh-rCN-w320dp-h640dp-mdpi")
+    fun `night enlarged path keeps action and unit labels reachable`() =
+        runTest {
+            RuntimeEnvironment.setFontScale(2f)
+            PrefsRepository(targetContext).apply {
+                appTheme = AppTheme.NIGHT
+                nightTheme = NightTheme.DARK
+            }
+            try {
+                val source = source(12)
+                val controller =
+                    Robolectric
+                        .buildActivity(
+                            UnitStudyActivity::class.java,
+                            UnitStudyActivity.intent(targetContext, source),
+                        ).setup()
+                saveControllerForCleanup(controller)
+                advanceUntilIdle()
+                advanceRobolectricLooper()
+                val activity = controller.get()
+                assertTrue(BotanicalTheme.colors(activity).night)
+                val root = activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+                root.layoutAt(320, 620)
+                assertVisibleInside(root, root.findViewById(R.id.unit_path_start))
+                val path = root.findViewById<RecyclerView>(R.id.unit_path_list)
+                val node = assertNotNull(path.findViewHolderForItemId(1)).itemView as ViewGroup
+                assertTrue(node.getChildAt(0).left >= activity.px(16))
+                val label = node.children.filterIsInstance<TextView>().single()
+                assertEquals(label.text.length, label.layout.getLineEnd(label.layout.lineCount - 1))
+                capture(root, "unit-path-night-200")
+                UnitStudyService().start(source, 1)
+                root.findViewById<View>(R.id.unit_path_choose).performClick()
+                activity.supportFragmentManager.executePendingTransactions()
+                advanceUntilIdle()
+                advanceRobolectricLooper()
+                val sheet =
+                    activity.supportFragmentManager.fragments
+                        .filterIsInstance<UnitStudyDialog>()
+                        .single()
+                sheet.viewModel.select(2)
+                advanceUntilIdle()
+                val content = sheet.requireDialog().findViewById<ViewGroup>(R.id.unit_path_sheet_body)!!
+                content.layoutAt(280, 500)
+                val action = content.findViewById<View>(R.id.unit_path_start)
+                val grid = content.findViewById<RecyclerView>(R.id.unit_path_list)
+                assertVisibleInside(content, action)
+                assertVisibleInside(content, grid)
+                assertTrue(action.isEnabled && action.height >= activity.px(56))
+                assertTrue(grid.height >= activity.px(48))
+                val footer = action.parent as ViewGroup
+                val scroll = footer.children.filterIsInstance<ScrollView>().single()
+                assertTrue(scroll.height > 0)
+                // Measure the final position after a scroll, independently of Robolectric animation time.
+                scroll.scrollTo(0, scroll.getChildAt(0).height)
+                assertTrue(scroll.scrollY > 0)
+                val finish =
+                    ArrayList<View>()
+                        .apply {
+                            footer.findViewsWithText(this, activity.getString(R.string.unit_study_finish), View.FIND_VIEWS_WITH_TEXT)
+                        }.single()
+                assertVisibleInside(content, finish)
+                assertNotNull(
+                    sheet.viewModel.ui.value.data
+                        ?.activeSession,
+                )
+            } finally {
+                RuntimeEnvironment.setFontScale(1f)
+            }
+        }
+
+    @Test
+    fun `night and e ink use the app themes even with daytime resources`() {
+        val previous = Themes.currentTheme
+        try {
+            Themes.currentTheme = NightTheme.entries.first()
+            assertTrue(BotanicalTheme.colors(targetContext).night)
+            Themes.currentTheme = DayTheme.EINK
+            val ink = BotanicalTheme.colors(targetContext)
+            assertTrue(ink.eink)
+            assertEquals(android.graphics.Color.TRANSPARENT, ink.ink)
+            assertEquals(android.graphics.Color.WHITE, ink.page)
+        } finally {
+            Themes.currentTheme = previous
+        }
+    }
+
+    private fun View.layoutAt(
+        width: Int,
+        height: Int,
+    ) {
+        measure(
+            View.MeasureSpec.makeMeasureSpec(context.px(width), View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(context.px(height), View.MeasureSpec.EXACTLY),
+        )
+        layout(0, 0, measuredWidth, measuredHeight)
+    }
+
+    private fun assertVisibleInside(
+        root: ViewGroup,
+        view: View,
+    ) {
+        val bounds = Rect(0, 0, view.width, view.height)
+        root.offsetDescendantRectToMyCoords(view, bounds)
+        assertTrue(Rect(0, 0, root.width, root.height).contains(bounds), "Control bounds $bounds in ${root.width} x ${root.height}")
+    }
+
+    private fun capture(
+        view: View,
+        name: String,
+    ) {
+        val folder = System.getenv("BOTANICAL_PREVIEW_DIR")?.let(::File) ?: return
+        folder.mkdirs()
+        File(folder, "$name.png").outputStream().use { view.drawToBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun source(units: Int): Long {
+        val deck = addDeck("上海初中英语词汇")
+        val type = addStandardNoteType("Unit path fixture", arrayOf("Front", "Back"), "{{Front}}", "{{Back}}")
+        for (number in 1..units) {
+            val note = addNoteUsingNoteTypeName(type, "word $number", "meaning $number")
+            note.tags.add("Unit::$number")
+            col.updateNote(note)
+            col.setDeck(listOf(note.firstCard().id), deck)
+        }
+        return deck
+    }
+}

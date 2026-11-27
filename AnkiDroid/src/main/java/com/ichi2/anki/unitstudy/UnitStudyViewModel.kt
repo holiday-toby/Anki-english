@@ -63,6 +63,7 @@ internal data class UnitStudyUi(
     val resultReady: Boolean = false,
     val selectedUnit: Int? = null,
     val failed: Boolean = false,
+    val awaitingReturn: Boolean = false,
 )
 
 /** Owns only collection services and saved values; no Activity, Fragment or View references. */
@@ -75,6 +76,7 @@ internal class UnitStudyViewModel
         private val mutableUi = MutableStateFlow(UnitStudyUi(selectedUnit = saved["selectedUnit"]))
         val ui: StateFlow<UnitStudyUi> = mutableUi
         val selectedUnit: Int? get() = saved["selectedUnit"]
+        val collectionToken: String? get() = saved["collectionToken"]
         private val serviceLock = Mutex()
         private val resultLock = Mutex()
         private var service: UnitStudyService? = null
@@ -102,22 +104,35 @@ internal class UnitStudyViewModel
                 }
             }
 
-        suspend fun load(deckId: DeckId) {
-            if (cancelled || invalidated || ui.value.busy) return
+        suspend fun load(
+            deckId: DeckId,
+            initialUnit: Int? = null,
+            expectedToken: String? = null,
+            lastSelection: (DeckId) -> Int? = { null },
+        ) {
+            if (cancelled || invalidated || ui.value.busy || saved.get<Bundle>("reviewing") != null) return
             val request = ++generation
             mutableUi.value = ui.value.copy(loading = true, error = null, failed = false)
             try {
                 val data = service().load(deckId)
                 withCol {
-                    if (collection?.get() !== this ||
+                    val token = UnitStudyCollectionIdentity.tokenFor(this)
+                    val previous = collectionToken ?: expectedToken
+                    if ((previous != null && token != previous) || collection?.get() !== this ||
                         database?.get() !== dbInternal
                     ) {
                         throw UnitStudyException(UnitStudyFailure.INVALID_SOURCE)
                     }
+                    saved["collectionToken"] = token
                 }
                 if (cancelled || request != generation) return
                 saved["source"] = data.sourceDeckId
-                if (selectedUnit == null) saved["selectedUnit"] = data.activeSession?.unitNumber ?: data.units.firstOrNull()?.number ?: 0
+                val active = data.activeSession?.takeIf { session -> data.units.any { it.number == session.unitNumber } }
+                val candidate =
+                    selectedUnit ?: initialUnit ?: active?.takeIf { it.remainingCards > 0 }?.unitNumber
+                        ?: lastSelection(data.sourceDeckId) ?: active?.unitNumber
+                saved["selectedUnit"] = candidate?.takeIf { number -> number == 0 || data.units.any { it.number == number } }
+                    ?: active?.unitNumber ?: data.units.firstOrNull()?.number ?: 0
                 mutableUi.value =
                     UnitStudyUi(
                         data = data,
@@ -126,7 +141,16 @@ internal class UnitStudyViewModel
                         resultReady = saved.get<Bundle>("result") != null,
                     )
             } catch (error: UnitStudyException) {
-                if (!cancelled && request == generation) mutableUi.value = ui.value.copy(loading = false, error = error.reason)
+                if (!cancelled && request == generation) {
+                    if (error.reason ==
+                        UnitStudyFailure.INVALID_SOURCE
+                    ) {
+                        invalidate()
+                    } else {
+                        mutableUi.value =
+                            ui.value.copy(loading = false, error = error.reason)
+                    }
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Exception) {
@@ -135,7 +159,7 @@ internal class UnitStudyViewModel
         }
 
         fun select(number: Int) {
-            if (cancelled || invalidated || ui.value.loading || ui.value.busy) return
+            if (cancelled || invalidated || ui.value.loading || ui.value.busy || ui.value.awaitingReturn || ui.value.resultReady) return
             saved["selectedUnit"] = number
             mutableUi.value = ui.value.copy(selectedUnit = number, error = null)
         }
@@ -226,6 +250,33 @@ internal class UnitStudyViewModel
                 mutableUi.value = ui.value.copy(resultReady = false)
                 result
             }
+
+        /** The host calls this inside the validated result handler, immediately before launching Reviewer. */
+        fun rememberReviewer(result: UnitStudyResult) {
+            saved["reviewing"] = result.toBundle()
+            saved["consumed"] = true
+            mutableUi.value = ui.value.copy(awaitingReturn = true)
+        }
+
+        suspend fun reviewerReturned(requestedDeck: DeckId) {
+            val bundle = saved.remove<Bundle>("reviewing") ?: return
+            val result = UnitStudyResult.fromBundle(bundle)
+            try {
+                withCol { result.requireDatabase(this) }
+            } catch (_: UnitStudyException) {
+                invalidate()
+                return
+            }
+            val source = saved.get<DeckId>("source") ?: requestedDeck
+            saved["selectedUnit"] = if (source == result.deckId) 0 else null
+            saved["consumed"] = false
+            load(source)
+        }
+
+        suspend fun sessionFinished(requestedDeck: DeckId) {
+            saved["consumed"] = false
+            load(saved.get<DeckId>("source") ?: requestedDeck)
+        }
 
         private fun invalidate() {
             if (invalidated || cancelled) return

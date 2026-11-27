@@ -54,6 +54,29 @@ class UnitStudyHostTest : RobolectricTest() {
     override fun getCollectionStorageMode() = CollectionStorageMode.IN_MEMORY_WITH_MEDIA
 
     @Test
+    fun `unit entry opens native path without changing the active session`() =
+        runTest {
+            val source = source()
+            val service = UnitStudyService()
+            service.start(source, 2)
+            col.decks.select(source)
+            val before = service.load(source)
+            launchFragmentInContainer<StudyOptionsFragment>().use { scenario ->
+                advanceUntilIdle()
+                advanceRobolectricLooper()
+                scenario.withFragment {
+                    requireView().findViewById<View>(R.id.studyoptions_unit_study).performClick()
+                    val launched =
+                        org.robolectric.Shadows
+                            .shadowOf(requireActivity())
+                            .nextStartedActivity
+                    assertEquals("com.ichi2.anki.unitstudy.UnitStudyActivity", launched?.component?.className)
+                }
+            }
+            assertEquals(before.activeSession, service.load(source).activeSession)
+        }
+
+    @Test
     fun `normal start restores borrowed cards before due check`() {
         val source = source()
         deckPicker {

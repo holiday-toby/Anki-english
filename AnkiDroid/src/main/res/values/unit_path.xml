@@ -1,0 +1,21 @@
+<resources>
+    <string name="unit_path_select">Choose a unit</string>
+    <string name="unit_path_home">Unit study</string>
+    <string name="unit_path_study">Study</string>
+    <string name="unit_path_library">Vocabulary</string>
+    <string name="unit_path_stats">Statistics</string>
+    <string name="unit_path_decks">Back to decks</string>
+    <string name="unit_path_close">Close</string>
+    <string name="unit_path_settings">Settings</string>
+    <string name="unit_path_continue">Continue studying</string>
+    <string name="unit_path_current">%1$s · %2$s</string>
+    <string name="unit_path_counts">%1$s · %2$s</string>
+    <string name="unit_path_units">%1$s · %2$d units</string>
+    <item name="unit_path_list" type="id"/>
+    <item name="unit_path_choose" type="id"/>
+    <item name="unit_path_start" type="id"/>
+    <item name="unit_path_sheet_body" type="id"/>
+    <item name="unit_nav_study" type="id"/>
+    <item name="unit_nav_library" type="id"/>
+    <item name="unit_nav_stats" type="id"/>
+</resources>

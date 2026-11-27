@@ -51,7 +51,7 @@ import com.ichi2.anki.libanki.Decks
 import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.anki.settings.Prefs
 import com.ichi2.anki.ui.internationalization.sentenceCase
-import com.ichi2.anki.unitstudy.UnitStudyDialog
+import com.ichi2.anki.unitstudy.UnitStudyActivity
 import com.ichi2.anki.unitstudy.UnitStudyResult
 import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
 import com.ichi2.anki.unitstudy.registerUnitStudyResultHandler
@@ -429,7 +429,7 @@ class StudyOptionsFragment :
         studyOptionsView.findViewById<Button>(R.id.studyoptions_unit_study).apply {
             isVisible = unitInfo?.state?.let { it.units.isNotEmpty() || it.activeSession != null } == true
             setOnClickListener {
-                requireActivity().showDialogFragment(UnitStudyDialog.newInstance(viewModel.selectedDeckId))
+                startActivity(UnitStudyActivity.intent(requireContext(), viewModel.selectedDeckId))
             }
         }
         if (unitInfo?.hasBorrowedCards == true) {

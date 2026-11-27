@@ -304,6 +304,10 @@
             android:configChanges="keyboardHidden|orientation|screenSize"
             />
         <activity
+            android:name=".unitstudy.UnitStudyActivity"
+            android:exported="false"
+            android:parentActivityName=".DeckPicker" />
+        <activity
             android:name="com.ichi2.anki.StudyOptionsActivity"
             android:exported="false"
             android:configChanges="keyboardHidden|screenSize"

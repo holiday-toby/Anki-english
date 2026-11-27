@@ -1,0 +1,14 @@
+<resources>
+    <string name="unit_path_select">选择单元</string>
+    <string name="unit_path_home">单元学习</string>
+    <string name="unit_path_study">学习</string>
+    <string name="unit_path_library">词库</string>
+    <string name="unit_path_stats">统计</string>
+    <string name="unit_path_decks">返回牌组列表</string>
+    <string name="unit_path_close">关闭</string>
+    <string name="unit_path_settings">设置</string>
+    <string name="unit_path_continue">继续学习</string>
+    <string name="unit_path_current">%1$s · %2$s</string>
+    <string name="unit_path_counts">%1$s · %2$s</string>
+    <string name="unit_path_units">%1$s · 共 %2$d 个单元</string>
+</resources>

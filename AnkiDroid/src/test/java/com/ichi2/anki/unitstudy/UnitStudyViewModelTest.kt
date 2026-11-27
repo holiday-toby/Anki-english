@@ -213,6 +213,25 @@ class UnitStudyViewModelTest : RobolectricTest() {
         }
 
     @Test
+    fun `a real return after the collection was replaced cannot rearm a study launch`() =
+        runTest {
+            val source = source()
+            val model = UnitStudyViewModel(SavedStateHandle())
+            model.load(source)
+            model.start()
+            model.rememberReviewer(assertNotNull(model.takeResult()))
+            val oldDatabase = col.db
+            withCol {
+                closeForFullSync()
+                dbInternal = DB(oldDatabase.database)
+            }
+            model.reviewerReturned(source)
+            assertEquals(UnitStudyFailure.INVALID_SOURCE, model.ui.value.error)
+            model.start()
+            assertNull(model.takeResult())
+        }
+
+    @Test
     fun `bound picker invalidates immediately when its DB session closes without a refresh`() =
         runTest {
             val model = UnitStudyViewModel(SavedStateHandle())
