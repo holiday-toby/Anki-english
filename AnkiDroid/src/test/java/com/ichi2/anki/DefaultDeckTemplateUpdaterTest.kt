@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayInputStream
@@ -186,6 +187,46 @@ class DefaultDeckTemplateUpdaterTest : RobolectricTest() {
                 File(folder, "reviewer-rendered-back.html").writeText(back)
             }
             assertEquals(before, snapshotLearningData())
+        }
+
+    @Test
+    fun `viewport pairing belongs to one exact front load and its first answer`() =
+        runTest {
+            importLegacy()
+            val reviewer = ReviewerTest.startReviewer(this@DefaultDeckTemplateUpdaterTest)
+            val web = reviewer.webView!!
+
+            fun actualHtml(): String = shadowOf(web).lastLoadDataWithBaseURL.data
+
+            fun marker(): String? =
+                Regex("""<meta name="anki-review-viewport" content="([^"]+)">""").find(actualHtml())?.groupValues?.get(1)
+            val initial = marker()
+            assertTrue(initial?.startsWith("front:") == true, "the exact built-in front is paired")
+            reviewer.fillFlashcard()
+            val current = marker()!!
+            assertTrue(current.startsWith("front:") && current != initial, "a same-card reload has its own token")
+            val front = actualHtml()
+            reviewer.displayCardAnswer()
+            assertEquals(current.replaceFirst("front:", "back:"), marker())
+            System.getenv("BOTANICAL_PREVIEW_DIR")?.let { folder ->
+                File(folder, "reviewer-paired-front.html").writeText(front)
+                File(folder, "reviewer-paired-back.html").writeText(actualHtml())
+            }
+            assertFalse(reviewer.cardContent!!.contains("anki-review-viewport"), "cached HTML has no reusable transfer")
+            reviewer.fillFlashcard()
+            assertEquals(null, marker(), "reloading the back never repeats the handoff")
+            val firstCard = reviewer.currentCardId
+            reviewer.answerCard(Rating.EASY)
+            advanceRobolectricLooperUntil { reviewer.currentCardId != null && reviewer.currentCardId != firstCard }
+            val next = marker()
+            assertTrue(next?.startsWith("front:") == true && next != current, "the next real card has a new front token")
+            withCol {
+                val changed = notetypes.get(DefaultDeckTemplateUpdater.MODEL_ID)!!.deepClone()
+                changed.css += " "
+                notetypes.updateDict(changed)
+            }
+            reviewer.displayCardAnswer()
+            assertEquals(null, marker(), "a customized presentation cannot consume the question position")
         }
 
     @Test

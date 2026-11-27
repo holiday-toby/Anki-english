@@ -15,6 +15,10 @@ import timber.log.Timber
 internal class DefaultDeckTemplateUpdater(
     private val context: Context,
 ) {
+    private var currentSnapshot: JSONObject? = null
+
+    fun matchesCurrent(model: NotetypeJson): Boolean = currentSnapshot?.let { isEligible(model, it) } == true
+
     suspend fun updateIfEligible(): Boolean =
         try {
             val presentation =
@@ -30,6 +34,7 @@ internal class DefaultDeckTemplateUpdater(
             for (key in listOf("qfmt", "afmt", "css")) {
                 require(presentation.getString(key).isNotBlank() && snapshots.all { it.getString(key).isNotBlank() })
             }
+            currentSnapshot = presentation
             var updated = false
             // The initiating viewer already performs its first render after this operation.
             undoableOp(context) {
@@ -62,12 +67,12 @@ internal class DefaultDeckTemplateUpdater(
         // The caller checks this fingerprint and writes on the same serialized collection queue.
         internal fun isEligible(
             model: NotetypeJson,
-            legacy: JSONObject,
+            snapshot: JSONObject,
         ): Boolean =
             model.id == MODEL_ID && model.isStd && model.fieldsNames == FIELD_NAMES &&
                 model.templates.size == 1 && model.templates[0].ord == 0 &&
-                model.templates[0].qfmt == legacy.getString("qfmt") &&
-                model.templates[0].afmt == legacy.getString("afmt") &&
-                model.css == legacy.getString("css")
+                model.templates[0].qfmt == snapshot.getString("qfmt") &&
+                model.templates[0].afmt == snapshot.getString("afmt") &&
+                model.css == snapshot.getString("css")
     }
 }

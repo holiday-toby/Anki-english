@@ -166,6 +166,7 @@ import com.ichi2.utils.title
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import timber.log.Timber
+import java.util.UUID
 import kotlin.coroutines.resume
 
 @Suppress("LeakingThis")
@@ -178,6 +179,13 @@ open class Reviewer :
         private set
 
     override val useReviewerEinkAppearance: Boolean = true
+
+    private val templateUpdater by lazy { DefaultDeckTemplateUpdater(this) }
+
+    private data class FrontDocument(
+        val cardId: Long,
+        val token: String,
+    )
 
     private val appearance get() = ReviewerAppearance(this)
     private val answerFieldBasePadding by lazy { findViewById<View>(R.id.answer_field).paddingLeft }
@@ -313,6 +321,7 @@ open class Reviewer :
 
     private fun decorateAnswerControls() {
         val style = appearance
+        answerControlIds.forEach { style.describeAnswerControl(findViewById(it)) }
         answerControlIds.take(4).forEachIndexed { index, id ->
             style.decorateRating(findViewById(id), index, animationEnabled())
         }
@@ -816,7 +825,7 @@ open class Reviewer :
         val requestedToken = UnitStudyCollectionIdentity.tokenFor(col)
         launchCatchingTask(getString(R.string.unit_study_invalid)) {
             val target = prepareNormalUnitStudy(requestedDeck, col, requestedToken, handler = this@Reviewer)
-            DefaultDeckTemplateUpdater(this@Reviewer).updateIfEligible()
+            templateUpdater.updateIfEligible()
             withCol {
                 target.requireCollection(this)
                 decks.select(requestedDeck)
@@ -1628,6 +1637,32 @@ open class Reviewer :
         textBarNew.text = newCount
         textBarLearn.text = lrnCount
         textBarReview.text = revCount
+    }
+
+    override fun htmlForCardLoad(
+        webView: WebView,
+        content: String,
+    ): String {
+        val previous = webView.getTag(R.id.reviewer_front_document) as? FrontDocument
+        webView.setTag(R.id.reviewer_front_document, null)
+        val card = currentCard ?: return content
+        if (!colIsOpenUnsafe()) return content
+        val col = getColUnsafe
+        val modelId = card.note(col).noteTypeId
+        if (modelId != DefaultDeckTemplateUpdater.MODEL_ID) return content
+        val model = col.notetypes.get(modelId) ?: return content
+        if (!templateUpdater.matchesCurrent(model)) return content
+
+        val marker =
+            if (isDisplayingAnswer) {
+                if (previous?.cardId != card.id) return content
+                "back:${previous.token}"
+            } else {
+                val token = UUID.randomUUID().toString()
+                webView.setTag(R.id.reviewer_front_document, FrontDocument(card.id, token))
+                "front:$token"
+            }
+        return content.replaceFirst("<head>", """<head><meta name="anki-review-viewport" content="$marker">""")
     }
 
     override fun fillFlashcard() {

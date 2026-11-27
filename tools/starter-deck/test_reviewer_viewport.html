@@ -1,0 +1,88 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Reviewer viewport regression</title>
+<!-- Serve the repository root on localhost and open this file in a browser. -->
+<script>
+const params = new URLSearchParams(location.search);
+const testCard = params.has("card");
+if (testCard) {
+    const side = params.get("side");
+    if (side) {
+        const meta = document.createElement("meta");
+        meta.name = "anki-review-viewport";
+        meta.content = side + ":" + params.get("token");
+        document.head.appendChild(meta);
+    }
+    document.write('<script src="../../AnkiDroid/src/main/assets/scripts/card.js"><\/script>');
+}
+</script>
+<body>
+<pre id="result">Running</pre>
+<script>
+if (testCard) {
+    document.body.className = "card";
+    document.body.innerHTML = '<p style="height: 800px">Word and IPA</p><a href="#replay">Replay</a>' +
+        '<p ' + (params.has("anchor") ? 'id="answer"' : "") + '>Meaning</p><div style="height: 650px"></div>';
+} else {
+    runTransition();
+}
+async function runTransition() {
+    const result = document.querySelector("#result");
+    const frame = document.createElement("iframe");
+    frame.title = "Test card";
+    frame.width = 320;
+    document.body.appendChild(frame);
+    const token = "c510865d-a0e1-49ea-9fea-d05e046949c3";
+    const other = "ab620e88-50bc-4d46-bbb0-dd0f3a9bc550";
+
+    let sequence = 0;
+    function load(side, id, height, anchor = false) {
+        frame.height = height;
+        const url = new URL(location.pathname, location.origin);
+        url.searchParams.set("card", String(++sequence));
+        if (side) {
+            url.searchParams.set("side", side);
+            url.searchParams.set("token", id);
+        }
+        if (anchor) url.searchParams.set("anchor", "yes");
+        const ready = new Promise(resolve => frame.addEventListener("load", resolve, {once: true}));
+        frame.src = url;
+        return ready;
+    }
+    function check(condition, message) {
+        if (!condition) throw new Error(message);
+    }
+    const settleScroll = () => new Promise(resolve => setTimeout(resolve, 50));
+    try {
+        await load("front", token, 360);
+        const view = frame.contentWindow;
+        view.scrollTo(0, 740);
+        await settleScroll();
+        const before = view.scrollY;
+        const replayY = () => view.document.querySelector("a").getBoundingClientRect().top;
+        const originalReplay = replayY();
+        check(before > 0, "The question must already be scrolled");
+        await load("back", token, 220);
+        check(view.scrollY === before && replayY() === originalReplay, "The paired answer lost the question offset");
+        view.scrollBy(0, 45);
+        const manual = view.scrollY;
+        view.onPageFinished();
+        view.onload();
+        check(view.scrollY === manual, "A late callback rewound the answer");
+        await load("back", token, 220);
+        check(view.scrollY === 0, "A back reload reused the offset");
+        await load("front", other, 360);
+        check(view.scrollY === 0, "The next question inherited a previous offset");
+        view.scrollTo(0, 450);
+        await settleScroll();
+        await load("back", token, 220);
+        check(view.scrollY === 0, "A stale answer used a different question's offset");
+        await load(null, null, 220, true);
+        check(view.scrollY > 0 && Math.abs(view.document.getElementById("answer").getBoundingClientRect().top) <= 1,
+              "An ordinary template lost its answer anchor");
+        result.textContent = "PASS";
+    } catch (err) {
+        result.textContent = "FAIL: " + err.message;
+    }
+}
+</script>

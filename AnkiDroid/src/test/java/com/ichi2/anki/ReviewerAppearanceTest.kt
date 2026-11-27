@@ -13,6 +13,8 @@ import android.provider.Settings
 import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.Button
 import android.widget.TextView
 import androidx.appcompat.view.menu.MenuBuilder
 import androidx.appcompat.view.menu.MenuItemImpl
@@ -61,6 +63,11 @@ class ReviewerAppearanceTest : RobolectricTest() {
                         R.id.flashcard,
                     ).layoutParams as android.widget.RelativeLayout.LayoutParams
             ).rules.clone()
+        val ordinary =
+            org.robolectric.Shadows
+                .shadowOf(reviewer.webView!!)
+                .lastLoadDataWithBaseURL.data
+        assertFalse(ordinary.contains("anki-review-viewport"))
         val color = reviewer.surfaceColor()
         assertEquals(Color.parseColor("#FFFCF5"), color)
         reviewer.displayCardAnswer()
@@ -376,6 +383,57 @@ class ReviewerAppearanceTest : RobolectricTest() {
             "top answer position stays above the card",
             dock.parent.let { it as View }.top < reviewer.findViewById<View>(R.id.flashcard).top,
         )
+    }
+
+    @Test
+    fun `answer accessibility buttons expose the live label interval and action state`() = checkAccessibleAnswers(showIntervals = true)
+
+    @Test
+    fun `hidden intervals are omitted from the accessible rating button`() = checkAccessibleAnswers(showIntervals = false)
+
+    private fun checkAccessibleAnswers(showIntervals: Boolean) {
+        col.config.set("estTimes", showIntervals)
+        if (!showIntervals) targetContext.sharedPrefs().edit { putInt("showCardAnswerButtonTime", 200) }
+        addBasicNote()
+        val reviewer = ReviewerTest.startReviewer(this)
+        val flip = reviewer.findViewById<ViewGroup>(R.id.flashcard_layout_flip)
+
+        fun assertButton(
+            view: ViewGroup,
+            expected: String,
+            enabled: Boolean,
+        ) {
+            val node = view.createAccessibilityNodeInfo()
+            assertEquals(Button::class.java.name, node.className)
+            assertEquals(expected, node.text.toString())
+            assertEquals(enabled, node.isEnabled)
+            assertEquals(enabled, node.isClickable)
+            assertEquals(enabled, AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK in node.actionList)
+            if (!enabled) assertFalse(view.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        }
+        assertButton(flip, (flip.getChildAt(0) as TextView).text.toString(), true)
+        assertTrue(flip.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null))
+        advanceRobolectricLooper()
+        assertTrue(reviewer.isDisplayingAnswer)
+        for (id in listOf(
+            R.id.flashcard_layout_ease1,
+            R.id.flashcard_layout_ease2,
+            R.id.flashcard_layout_ease3,
+            R.id.flashcard_layout_ease4,
+        )) {
+            val control = reviewer.findViewById<ViewGroup>(id)
+            val label = (control.getChildAt(0) as TextView).text.toString()
+            val interval = (control.getChildAt(1) as TextView).text.toString()
+            val expected = if (showIntervals) "$label, $interval" else label
+            if (showIntervals) assertTrue(interval.isNotBlank())
+            assertButton(control, expected, true)
+            control.isEnabled = false
+            assertButton(control, expected, false)
+            control.isEnabled = true
+            control.isClickable = false
+            assertButton(control, expected, false)
+            control.isClickable = true
+        }
     }
 
     @Test

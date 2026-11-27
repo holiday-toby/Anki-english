@@ -946,9 +946,10 @@ abstract class AbstractFlashcardViewer :
         }
         flipCardLayout = findViewById(R.id.flashcard_layout_flip)
         flipCardLayout?.let { layout ->
-            if (minimalClickSpeed == 0) {
-                layout.setOnClickListener(flipCardListener)
-            } else {
+            // Keyboard and accessibility clicks share the ordinary guarded flip path even
+            // when physical touches use the user's hold duration.
+            layout.setOnClickListener(flipCardListener)
+            if (minimalClickSpeed != 0) {
                 val handler = Handler(Looper.getMainLooper())
                 layout.setOnTouchListener { view, event ->
                     when (event.action) {
@@ -1572,6 +1573,12 @@ abstract class AbstractFlashcardViewer :
         }
     }
 
+    /** Per-load data belongs to the destination document, outside the cached HTML used by redrawCard. */
+    protected open fun htmlForCardLoad(
+        webView: WebView,
+        content: String,
+    ): String = content
+
     private fun loadContentIntoCard(
         card: WebView?,
         content: String,
@@ -1580,7 +1587,7 @@ abstract class AbstractFlashcardViewer :
             card.settings.mediaPlaybackRequiresUserGesture = cardMediaPlayer.config?.autoplay != true
             card.loadDataWithBaseURL(
                 server.baseUrl(),
-                content,
+                htmlForCardLoad(card, content),
                 "text/html",
                 null,
                 null,

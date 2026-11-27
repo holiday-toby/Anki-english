@@ -127,6 +127,47 @@ function taKey(itag, e) {
     }
 }
 
+// A fresh paired question and answer share a WebView origin and a native per-load token.
+// Storage holds only one token and its CSS-pixel scroll offset. Unpaired loads keep the
+// renderer's usual top/answer anchors, including user-authored templates.
+function readPairedQuestionScroll() {
+    var meta = document.head.querySelector('meta[name="anki-review-viewport"]');
+    if (!meta) return null;
+    var marker = /^(front|back):([0-9a-f-]{36})$/.exec(meta.content);
+    if (!marker) return null;
+    var key = "ankidroid.reviewer.questionScroll";
+    var prefix = marker[2] + ":";
+    try {
+        if (marker[1] === "front") {
+            sessionStorage.setItem(key, prefix + "0");
+            function remember() {
+                try {
+                    var active = sessionStorage.getItem(key);
+                    if (active && active.indexOf(prefix) === 0) {
+                        sessionStorage.setItem(key, prefix + window.scrollY);
+                    }
+                } catch (_) {
+                    // Storage may have become unavailable since the question loaded.
+                }
+            }
+            window.addEventListener("scroll", remember, { passive: true });
+            window.addEventListener("pagehide", remember);
+            return null;
+        }
+        var saved = sessionStorage.getItem(key);
+        if (!saved || saved.indexOf(prefix) !== 0) return null;
+        sessionStorage.removeItem(key);
+        var value = saved.slice(prefix.length);
+        var y = Number(value);
+        return value.trim() !== "" && Number.isFinite(y) && y >= 0 ? y : null;
+    } catch (_) {
+        return null;
+    }
+}
+
+var pairedQuestionScroll = readPairedQuestionScroll();
+var pairedScrollRestored = false;
+
 window.onload = function () {
     /* If the WebView loads too early on Android <= 4.3 (which happens
        on the first card or regularly with WebView switching enabled),
@@ -135,9 +176,14 @@ window.onload = function () {
        browser to recalculate the dimensions and give us the correct
        values, so we do this every time. This lets us resize images
        correctly. */
-    window.scrollTo(0, 0);
+    if (pairedQuestionScroll === null) window.scrollTo(0, 0);
     resizeImages();
-    window.location.href = "#answer";
+    if (pairedQuestionScroll === null) {
+        window.location.href = "#answer";
+    } else if (!pairedScrollRestored) {
+        pairedScrollRestored = true;
+        window.scrollTo(0, pairedQuestionScroll);
+    }
 };
 
 function _runHook(arr) {
@@ -156,8 +202,8 @@ var onShownHook = [];
 var onPageFinished = function () {
     if (!resizeDone) {
         resizeImages();
-        /* Re-anchor to answer after image resize since the point changes */
-        window.location.href = "#answer";
+        /* Re-anchor ordinary cards after image resize. A paired answer keeps the reader's position. */
+        if (pairedQuestionScroll === null) window.location.href = "#answer";
     }
 
     var card = document.querySelector(".card");

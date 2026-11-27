@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item type="id" name="reviewer_front_document"/>
     <dimen name="reviewer_card_margin">16dp</dimen>
     <array name="reviewer_surfaces_light">
         <item>#FFFCF5</item><item>#F8FAF2</item><item>#FFFAED</item>
