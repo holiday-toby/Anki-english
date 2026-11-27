@@ -117,4 +117,3 @@ contrast-check.json 沿用 V1 的 15 组设计色值对比，语义色未变。�
 - [Android 内容与结构](https://developer.android.com/design/ui/mobile/guides/layout-and-content/content-structure)
 - [Material 组件的可访问性默认值](https://developer.android.com/develop/ui/compose/accessibility/api-defaults)
 - [Android 底部面板](https://developer.android.com/develop/ui/compose/quick-guides/content/create-bottom-sheet)
-
