@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lookup_home">Look up</string>
+    <string name="lookup_hint">Search for an English word or phrase</string>
+    <string name="lookup_recent">Recent searches</string>
+    <string name="lookup_empty">Enter a word to see its meaning.</string>
+    <string name="lookup_searching">Searching…</string>
+    <string name="lookup_no_results">No match. Check the spelling or try a shorter query.</string>
+    <string name="lookup_search_failed">The offline dictionary is unavailable. Try again.</string>
+    <string name="lookup_results">Results</string>
+    <string name="lookup_other_results">Other results</string>
+    <string name="lookup_add">Add to vocabulary</string>
+    <string name="lookup_adding">Adding…</string>
+    <string name="lookup_added">✓ Added</string>
+    <string name="lookup_add_failed">Could not add this word. Try again.</string>
+    <string name="lookup_study">Study vocabulary</string>
+    <string name="lookup_choose_unit">Choose unit</string>
+    <string name="lookup_no_unit_deck">Open the deck list to choose a deck with units.</string>
+    <string name="lookup_audio">British pronunciation</string>
+    <string name="lookup_audio_failed">Offline pronunciation is unavailable for this word.</string>
+    <string name="lookup_open_failed">Could not open this page. Try again.</string>
+    <string name="lookup_clear">Clear search</string>
+    <string name="lookup_decks">Decks</string>
+    <item name="lookup_query" type="id" />
+    <item name="lookup_save" type="id" />
+    <item name="lookup_units" type="id" />
+    <item name="lookup_library" type="id" />
+    <item name="lookup_statistics" type="id" />
+    <item name="lookup_search" type="id" />
+</resources>

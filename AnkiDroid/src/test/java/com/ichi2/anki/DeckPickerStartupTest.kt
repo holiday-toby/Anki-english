@@ -166,12 +166,12 @@ class DeckPickerStartupTest : RobolectricTest() {
 
     @Test
     fun `ordinary startup updates an imported legacy template before automatic sync`() {
+        val presentation =
+            targetContext.assets.open(DefaultDeckTemplateUpdater.ASSET_NAME).bufferedReader().use {
+                org.json.JSONObject(it.readText())
+            }
         runTest {
             DefaultDeckInstaller(targetContext).installIfEligible(true)
-            val presentation =
-                targetContext.assets.open(DefaultDeckTemplateUpdater.ASSET_NAME).bufferedReader().use {
-                    org.json.JSONObject(it.readText())
-                }
             CollectionManager.withCol {
                 val model = notetypes.get(DefaultDeckTemplateUpdater.MODEL_ID)!!.deepClone()
                 val legacy = presentation.getJSONObject("legacy")
@@ -190,7 +190,7 @@ class DeckPickerStartupTest : RobolectricTest() {
             }
             withStarterDeckStartup(requested = false, autoSync = true) {
                 advanceRobolectricLooperUntil { templateAtSync != null }
-                assertTrue(templateAtSync!!.contains("/* shanghai-vocabulary-template:v2 */"))
+                assertEquals(presentation.getString("css"), templateAtSync)
                 assertEquals(840, col.noteCount())
                 assertEquals(840, col.cardCount())
             }

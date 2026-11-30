@@ -290,8 +290,14 @@ internal class UnitPathLayout(
             } else {
                 MeasureSpec.makeMeasureSpec(height, MeasureSpec.AT_MOST)
             }
-        navigation.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), navHeight)
-        val remaining = (height - navigation.measuredHeight).coerceAtLeast(0)
+        val navigationHeight =
+            if (navigation.visibility == View.GONE) {
+                0
+            } else {
+                navigation.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), navHeight)
+                navigation.measuredHeight
+            }
+        val remaining = (height - navigationHeight).coerceAtLeast(0)
         // When the header exceeds this space, its controls remain available in their own native scroll container.
         val bodyReserve = context.px(if (wide) 116 else 170)
         headerLimit = (remaining - bodyReserve).coerceIn(minOf(context.px(48), remaining), remaining)

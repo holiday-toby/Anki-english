@@ -304,6 +304,10 @@
             android:configChanges="keyboardHidden|orientation|screenSize"
             />
         <activity
+            android:name=".lookup.LookupActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize|stateAlwaysHidden" />
+        <activity
             android:name=".unitstudy.UnitStudyActivity"
             android:exported="false"
             android:parentActivityName=".DeckPicker" />

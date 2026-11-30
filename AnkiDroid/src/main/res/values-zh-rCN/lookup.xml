@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="lookup_home">查词</string>
+    <string name="lookup_hint">搜索英文单词或短语</string>
+    <string name="lookup_recent">最近搜索</string>
+    <string name="lookup_empty">输入英文单词或短语开始查词。</string>
+    <string name="lookup_searching">正在查词…</string>
+    <string name="lookup_no_results">未找到匹配词条，请检查拼写或缩短关键词。</string>
+    <string name="lookup_search_failed">暂时无法读取离线词典，请重试。</string>
+    <string name="lookup_results">查词结果</string>
+    <string name="lookup_other_results">其他结果</string>
+    <string name="lookup_add">加入词库</string>
+    <string name="lookup_adding">正在加入…</string>
+    <string name="lookup_added">✓ 已加入</string>
+    <string name="lookup_add_failed">加入失败，请重试。</string>
+    <string name="lookup_study">复习查词词库</string>
+    <string name="lookup_choose_unit">选单元</string>
+    <string name="lookup_no_unit_deck">请在牌组列表中选择含有单元的牌组。</string>
+    <string name="lookup_audio">英音</string>
+    <string name="lookup_audio_failed">这个词条暂时没有可用的离线朗读。</string>
+    <string name="lookup_open_failed">暂时无法打开，请重试。</string>
+    <string name="lookup_clear">清空搜索</string>
+    <string name="lookup_decks">牌组</string>
+</resources>

@@ -18,6 +18,7 @@ import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.children
+import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -103,6 +104,7 @@ internal class UnitStudyActivity :
         val footer = UnitStudyFooter(this, colors, false, model) { reload() }
         val navigation =
             BottomNavigationView(this).apply {
+                isVisible = !intent.getBooleanExtra(EXTRA_FROM_LOOKUP, false)
                 setBackgroundColor(colors.page)
                 itemActiveIndicatorColor = ColorStateList.valueOf(colors.accent)
                 val tint =
@@ -227,11 +229,15 @@ internal class UnitStudyActivity :
 
     companion object {
         private const val EXTRA_DECK = "unitPathDeck"
+        private const val EXTRA_FROM_LOOKUP = "unitPathFromLookup"
         private const val SHEET = "unitQuickSelector"
 
         fun intent(
             context: Context,
             deckId: DeckId,
-        ) = Intent(context, UnitStudyActivity::class.java).putExtra(EXTRA_DECK, deckId)
+            fromLookup: Boolean = false,
+        ) = Intent(context, UnitStudyActivity::class.java)
+            .putExtra(EXTRA_DECK, deckId)
+            .putExtra(EXTRA_FROM_LOOKUP, fromLookup)
     }
 }

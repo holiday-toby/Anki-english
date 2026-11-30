@@ -169,6 +169,7 @@ import com.ichi2.anki.introduction.CollectionPermissionScreenLauncher
 import com.ichi2.anki.introduction.hasCollectionStoragePermissions
 import com.ichi2.anki.libanki.DeckId
 import com.ichi2.anki.libanki.sched.DeckNode
+import com.ichi2.anki.lookup.LookupActivity
 import com.ichi2.anki.mediacheck.MediaCheckFragment
 import com.ichi2.anki.observability.ChangeManager
 import com.ichi2.anki.pages.AnkiPackageImporterFragment
@@ -200,7 +201,6 @@ import com.ichi2.anki.unitstudy.UnitStudyActivity
 import com.ichi2.anki.unitstudy.UnitStudyCollectionIdentity
 import com.ichi2.anki.unitstudy.prepareNormalUnitStudy
 import com.ichi2.anki.unitstudy.registerUnitStudyResultHandler
-import com.ichi2.anki.unitstudy.starterUnitLanding
 import com.ichi2.anki.utils.Destination
 import com.ichi2.anki.utils.ShortcutUtils
 import com.ichi2.anki.utils.ext.dismissAllDialogFragments
@@ -509,7 +509,8 @@ open class DeckPicker :
     // ANDROID ACTIVITY METHODS
     // ----------------------------------------------------------------------------
 
-    private var unitLandingShown = false
+    private var lookupLandingShown = false
+    private var lookupAfterStartup = false
     private var starterDeckRequestConsumed = false
     private var starterDeckRetryPending = false
 
@@ -521,7 +522,7 @@ open class DeckPicker :
         }
 
         super.onCreate(savedInstanceState)
-        unitLandingShown = savedInstanceState?.getBoolean(STATE_UNIT_LANDING_SHOWN) ?: false
+        lookupLandingShown = savedInstanceState?.getBoolean(STATE_LOOKUP_LANDING_SHOWN) ?: false
         starterDeckRequestConsumed = savedInstanceState?.getBoolean(STATE_STARTER_DECK_REQUEST_CONSUMED) ?: false
         starterDeckRetryPending = savedInstanceState?.getBoolean(STATE_STARTER_DECK_RETRY_PENDING) ?: false
         enableEdgeToEdge(
@@ -1132,7 +1133,7 @@ open class DeckPicker :
                 dismissAllDialogFragments()
             }
             DeckPickerContextMenuOption.UNIT_STUDY -> {
-                unitLandingShown = true
+                lookupLandingShown = true
                 startActivity(UnitStudyActivity.intent(this, deckId))
             }
             DeckPickerContextMenuOption.CUSTOM_STUDY -> {
@@ -1329,6 +1330,12 @@ open class DeckPicker :
         // activity (see StudyOptionsFragment), and the menu host dispatches creation,
         // preparation and selection to them. This activity never drives a fragment's menu.
         menuInflater.inflate(R.menu.deck_picker, menu)
+        if (lookupLandingShown) {
+            menu.add(R.string.lookup_home).setOnMenuItemClickListener {
+                startActivity(LookupActivity.intent(this))
+                true
+            }
+        }
         menu.findItem(R.id.deck_picker_action_filter)?.let {
             toolbarSearchItem = it
             setupSearchIcon(it)
@@ -1681,7 +1688,7 @@ open class DeckPicker :
 
     public override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putBoolean(STATE_UNIT_LANDING_SHOWN, unitLandingShown)
+        outState.putBoolean(STATE_LOOKUP_LANDING_SHOWN, lookupLandingShown)
         outState.putBoolean(STATE_STARTER_DECK_REQUEST_CONSUMED, starterDeckRequestConsumed)
         outState.putBoolean(STATE_STARTER_DECK_RETRY_PENDING, starterDeckRetryPending)
         outState.putBoolean("mIsFABOpen", floatingActionMenu.isFABOpen)
@@ -1989,25 +1996,37 @@ open class DeckPicker :
      */
     private fun onFinishedStartup() {
         launchCatchingTask {
-            if (!automaticSync() && !BackupPromptDialog.showIfAvailable(this@DeckPicker)) {
-                if (canOpenUnitLanding()) {
-                    val landing = starterUnitLanding() ?: return@launchCatchingTask
-                    if (canOpenUnitLanding() && landing.isCurrent()) {
-                        unitLandingShown = true
-                        startActivity(UnitStudyActivity.intent(this@DeckPicker, landing.source))
-                    }
-                }
+            val showLookup = isLookupLaunch()
+            val syncing = automaticSync()
+            val showingBackup = !syncing && BackupPromptDialog.showIfAvailable(this@DeckPicker)
+            if (showLookup) {
+                lookupAfterStartup = true
+                if (!syncing && !showingBackup) openLookupHome()
             }
         }
     }
 
-    private fun canOpenUnitLanding(): Boolean =
-        !unitLandingShown && !starterDeckRetryPending && binding.studyoptionsFragment == null &&
-            !isFinishing && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
-            !supportFragmentManager.isStateSaved && supportFragmentManager.backStackEntryCount == 0 &&
-            supportFragmentManager.fragments.none { it is androidx.fragment.app.DialogFragment && it.isAdded } &&
-            intent.data == null && (intent.action == null || intent.action == Intent.ACTION_MAIN) &&
-            !intent.hasExtra(EXTRA_SYNC_FROM_LOGIN)
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && lookupAfterStartup) openLookupHome()
+    }
+
+    private fun isLookupLaunch(): Boolean =
+        intent.action == Intent.ACTION_MAIN && intent.data == null && !intent.hasExtra(EXTRA_SYNC_FROM_LOGIN)
+
+    private fun openLookupHome() {
+        if (!isLookupLaunch() || lookupLandingShown || starterDeckRetryPending || isFinishing ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            supportFragmentManager.isStateSaved || supportFragmentManager.backStackEntryCount != 0 ||
+            supportFragmentManager.fragments.any { it is androidx.fragment.app.DialogFragment && it.isAdded }
+        ) {
+            return
+        }
+        lookupLandingShown = true
+        lookupAfterStartup = false
+        invalidateOptionsMenu()
+        startActivity(LookupActivity.intent(this))
+    }
 
     private fun showCollectionErrorDialog() {
         dialogHandler.sendMessage(CollectionLoadingErrorDialog().toMessage())
@@ -2027,6 +2046,7 @@ open class DeckPicker :
                 DefaultDeckTemplateUpdater(this).updateIfEligible()
                 // Startup may still own the first ordinary refresh, which updateDeckList() skips.
                 viewModel.reloadDeckCounts().join()
+                if (explicitRetry && lookupAfterStartup) openLookupHome()
             } else if (starterDeckRetryPending) {
                 withStarted { showStarterDeckRetry() }
             }
@@ -2694,7 +2714,7 @@ open class DeckPicker :
         /** Requests the starter deck when setting up a new local collection. */
         const val EXTRA_INSTALL_STARTER_DECK = "installStarterDeck"
 
-        private const val STATE_UNIT_LANDING_SHOWN = "unitLandingShown"
+        private const val STATE_LOOKUP_LANDING_SHOWN = "lookupLandingShown"
         private const val STATE_STARTER_DECK_REQUEST_CONSUMED = "starterDeckRequestConsumed"
         private const val STATE_STARTER_DECK_RETRY_PENDING = "starterDeckRetryPending"
 
@@ -2727,6 +2747,7 @@ open class DeckPicker :
                 putExtra(EXTRA_SYNC_FROM_LOGIN, true)
             }
             if (installStarterDeck) {
+                action = Intent.ACTION_MAIN
                 putExtra(EXTRA_INSTALL_STARTER_DECK, true)
             }
         }
