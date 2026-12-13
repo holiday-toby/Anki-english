@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7f0">
+  <meta name="description" content="上海初中英语词汇。按单元背单词，听英式发音，按计划复习。">
+  <title>背单词 · 上海初中英语</title>
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./words.js"></script>
+  <script defer src="./review.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="./index.html" aria-label="背单词首页">
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <span>背单词<small>上海初中英语</small></span>
+      </a>
+      <button class="review-link" type="button" id="review-mode" aria-pressed="false">
+        <span class="review-icon" aria-hidden="true">↻</span> 到期复习 <span class="count" id="review-count">0</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="units-panel" aria-labelledby="unit-heading">
+      <h2 id="unit-heading">单元路径</h2>
+      <p id="deck-total" class="muted"></p>
+      <div class="unit-grid" id="unit-grid" role="group" aria-label="切换学习单元"></div>
+      <div class="unit-legend"><span><i class="learning-dot"></i> 当前单元</span><span><i class="finished-dot"></i> 已学完</span></div>
+    </aside>
+
+    <main class="study" aria-labelledby="scope-title">
+      <div class="study-heading">
+        <h1 id="scope-title" lang="en-GB">Unit 01</h1>
+        <button class="change-unit" type="button" id="open-units">选择单元 <span aria-hidden="true">▾</span></button>
+      </div>
+      <div class="progress-row">
+        <p id="scope-counts"></p>
+        <progress id="scope-progress" max="28" value="0" aria-label="单元学习进度"></progress>
+      </div>
+
+      <article class="word-card" id="word-card" data-tone="0" aria-labelledby="word">
+        <div class="botanical" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="card-meta"><span class="unit-tag" id="word-unit" hidden></span></div>
+        <div class="card-content">
+          <h2 id="word" lang="en-GB" tabindex="-1"></h2>
+          <p class="ipa" id="ipa"></p>
+          <button type="button" id="play" class="play" aria-label="播放英音" title="播放英音"><span aria-hidden="true"></span>英音</button>
+          <div class="answer-slot">
+            <p id="meaning" class="meaning" hidden></p>
+          </div>
+        </div>
+      </article>
+
+      <section class="complete" id="complete" aria-labelledby="complete-title" hidden>
+        <span class="complete-mark" aria-hidden="true">✓</span>
+        <h2 id="complete-title" tabindex="-1">本单元学完了</h2>
+        <p id="complete-detail"></p>
+        <button type="button" class="primary" id="next-unit">学习下一单元</button>
+      </section>
+
+      <div class="study-actions" id="study-actions" aria-label="学习操作">
+        <button type="button" class="primary" id="reveal" aria-controls="meaning" aria-expanded="false">显示释义 <span aria-hidden="true">↵</span></button>
+        <div class="rating-row" id="ratings" role="group" aria-label="给记忆熟练度评分" hidden>
+          <button type="button" data-rating="again">重来 <small></small></button>
+          <button type="button" data-rating="hard">困难 <small></small></button>
+          <button type="button" data-rating="good">良好 <small></small></button>
+          <button type="button" data-rating="easy">简单 <small></small></button>
+        </div>
+      </div>
+      <p class="announcement" id="announcement" role="status"></p>
+      <noscript><p>请启用 JavaScript 以开始背单词。</p></noscript>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    <span><i class="storage-dot" aria-hidden="true"></i>进度保存在当前浏览器</span>
+    <a href="./notices/NOTICE.md">词汇与录音来源</a>
+  </footer>
+
+  <dialog id="unit-dialog" aria-labelledby="picker-heading">
+    <form method="dialog" class="dialog-heading">
+      <h2 id="picker-heading">选择单元</h2>
+      <button class="close-dialog" aria-label="关闭">×</button>
+    </form>
+    <div class="unit-grid dialog-grid" id="dialog-grid" role="group" aria-label="切换学习单元"></div>
+    <div class="unit-legend"><span><i class="learning-dot"></i> 当前单元</span><span><i class="finished-dot"></i> 已学完</span></div>
+  </dialog>
+</body>
+</html>
