@@ -32,6 +32,12 @@ python3 -m http.server 8000 --bind 0.0.0.0 --directory build/outputs/vocabulary-
 
 学习记录保存在当前浏览器和访问地址下。不同设备、不同地址各自记录进度。首次评分间隔为重来 10 分钟、困难 1 天、良好 3 天、简单 7 天。以后根据上次间隔调整，本次实际间隔显示在评分按钮上。
 
+### GitHub Pages 自动发布
+
+推送 `ldh` 上的网页版、词汇数据或内置牌组改动后，工作流会运行构建和测试，随后把生成的站点推送到 `gh-pages`，请求 GitHub Pages 发布并核对发布的提交。现有地址是 [上海初中英语 · 网页背单词](https://holiday-toby.github.io/Anki-english/)。发布进度可在 [GitHub Actions](https://github.com/holiday-toby/Anki-english/actions/workflows/vocabulary-pages.yml) 查看。
+
+GitHub Pages 的发布来源设为 `gh-pages` 分支的根目录。工作流使用 GitHub Actions 内置凭据写入发布分支并请求 Pages 构建。
+
 ## 验证
 
 ```sh

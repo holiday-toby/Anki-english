@@ -1,0 +1,86 @@
+name: Publish vocabulary website
+
+on:
+  push:
+    branches: [ldh]
+    paths:
+      - '.github/workflows/vocabulary-pages.yml'
+      - 'web-vocabulary/**'
+      - 'AnkiDroid/src/main/assets/shanghai_junior_high_english.apkg'
+      - 'tools/starter-deck/NOTICE.md'
+      - 'tools/starter-deck/vocabulary.tsv'
+      - 'tools/starter-deck/ipa_en_UK.tsv'
+      - 'tools/starter-deck/ipa_overrides.tsv'
+      - 'COPYING'
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: vocabulary-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Build and test the website
+        run: |
+          python3 web-vocabulary/build.py
+          node --test web-vocabulary/tests/*.test.cjs
+
+      - name: Check out the Pages branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: gh-pages
+          path: pages-publish
+
+      - name: Push the generated website
+        id: publish
+        working-directory: pages-publish
+        run: |
+          touch ../build/outputs/vocabulary-web/.nojekyll
+          rsync -a --checksum --delete --exclude='/.git/' ../build/outputs/vocabulary-web/ ./
+          git add --all
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -m "Publish vocabulary website from ${GITHUB_SHA:0:12}"
+            git push origin HEAD:refs/heads/gh-pages
+          fi
+          printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and verify GitHub Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAGES_COMMIT: ${{ steps.publish.outputs.commit }}
+        run: |
+          builds="repos/$GITHUB_REPOSITORY/pages/builds"
+          latest=$(gh api "$builds/latest" --jq '[.commit, .status] | @tsv' || true)
+          if [[ "$latest" == "$PAGES_COMMIT"$'\t'built ]]; then
+            exit 0
+          fi
+
+          # A branch push made with GITHUB_TOKEN does not trigger a Pages build.
+          gh api --method POST "$builds" --silent
+          for attempt in {1..30}; do
+            latest=$(gh api "$builds/latest" --jq '[.commit, .status] | @tsv')
+            case "$latest" in
+              "$PAGES_COMMIT"$'\t'built) exit 0 ;;
+              "$PAGES_COMMIT"$'\t'errored) gh api "$builds/latest" --jq '.error.message'; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "GitHub Pages did not finish building $PAGES_COMMIT in time." >&2
+          exit 1
